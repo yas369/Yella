@@ -100,6 +100,23 @@ class SmsCaptureTest {
     }
 
     @Test
+    fun `skipping or marking a review card not-a-transaction survives a restart`() {
+        val s = store().setUp()
+        s.ingestScan(
+            listOf(
+                sms("JD-CUBANK", "A/c XX1234: outflow of 2000.00 noted towards 829341027731"),
+                sms("JD-CUBANK", "A/c XX1234: movement of 75.50 recorded ref 129341027700"),
+            ),
+            newestMillis = 6,
+        )
+        val cards = s.needs.filterIsInstance<NeedsItem.Unreadable>()
+        assertEquals(2, cards.size)
+        s.skip(cards[0])
+        s.notATransaction(cards[1])
+        assertEquals(0, store().needs.size)
+    }
+
+    @Test
     fun `teaching all like this reads the waiting messages with the same wording (spec 7)`() {
         val s = store().setUp()
         s.ingestScan(

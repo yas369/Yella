@@ -524,9 +524,9 @@ class LedgerStore(
         "Messages like this will be ignored"
     }
 
-    fun notATransaction(item: NeedsItem): String {
+    fun notATransaction(item: NeedsItem): String = write {
         needs.remove(item)
-        return "Marked not a transaction"
+        "Marked not a transaction"
     }
 
     /** Ambiguous 3-digit mask resolved (§4): the debit is added to the chosen account. */
@@ -569,15 +569,17 @@ class LedgerStore(
         }
     }
 
-    fun lentFromNeeds(item: NeedsItem.NewPayee): String {
+    fun lentFromNeeds(item: NeedsItem.NewPayee): String = write {
+        // setKind saves on its own; the card is removed afterwards so this outer save still sees it go.
+        val tx = transactions.firstOrNull { it.id == item.txId }
+        val message = if (tx == null) "" else setKind(tx, TxKind.Lent)
         needs.remove(item)
-        val tx = transactions.firstOrNull { it.id == item.txId } ?: return ""
-        return setKind(tx, TxKind.Lent)
+        message
     }
 
-    fun skip(item: NeedsItem): String {
+    fun skip(item: NeedsItem): String = write {
         needs.remove(item)
-        return "Skipped"
+        "Skipped"
     }
 
     // ---- SMS capture (§2–§9) ------------------------------------------------------------------

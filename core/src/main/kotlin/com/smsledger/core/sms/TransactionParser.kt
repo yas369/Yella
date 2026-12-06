@@ -31,10 +31,17 @@ object TransactionParser {
 
     private val OTP = Regex("""(?i)\b(otp|one[\s\-]time password|verification code)\b""")
 
-    // §5 row 2: something that has not happened.
+    // §5 row 2: something that has not happened. These words say so even when a completed verb
+    // appears too ("Txn failed. Amount debited, if any, will be reversed").
     private val NOT_COMPLETED = Regex(
-        """(?i)\b(will be (?:auto[\s\-]?)?(?:debited|credited|deducted|charged)|request(?:ed)?|autopay set ?up|created|revoked|expired|""" +
-            """failed|declined|scheduled|insufficient|unsuccessful|rejected|could not be processed|not (?:been )?debited)\b""",
+        """(?i)\b(will be (?:auto[\s\-]?)?(?:debited|credited|deducted|charged)|failed|declined|insufficient|""" +
+            """unsuccessful|rejected|could not be processed|not (?:been )?debited)\b""",
+    )
+
+    // Softer words that also turn up in the footer of a real debit ("To block UPI requests, SMS ..."),
+    // so they only count when no completed verb says money moved.
+    private val NOT_COMPLETED_SOFT = Regex(
+        """(?i)\b(request(?:ed|s)?|autopay set ?up|created|revoked|expired|scheduled)\b""",
     )
     private val MANDATE = Regex("""(?i)\b(mandate|autopay|auto[\s\-]pay|standing instruction)\b""")
 
@@ -96,6 +103,7 @@ object TransactionParser {
         val verbs = verbs(body)
         val strong = verbs.any { it.strong }
         if (NOT_COMPLETED.containsMatchIn(body)) return SkipReason.NotCompleted
+        if (!strong && NOT_COMPLETED_SOFT.containsMatchIn(body)) return SkipReason.NotCompleted
         // A mandate set-up has no completed verb; an executed mandate payment does, and counts.
         if (MANDATE.containsMatchIn(body) && !strong) return SkipReason.NotCompleted
         if (EARMARKED.containsMatchIn(body)) return SkipReason.NotCompleted

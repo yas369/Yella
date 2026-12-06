@@ -136,4 +136,16 @@ class TransactionParserTest {
         assertNull(p.upiRef)
         assertEquals(Direction.Debit, p.direction)
     }
+
+    @Test
+    fun `a completed debit is not dropped because its footer mentions requests`() {
+        val p = parsed("Rs.250.00 debited from a/c XX1234 on 22-10-26 to VPA swiggy@icici. UPI Ref 629114830271. To block UPI requests SMS BLOCK to 9215676766")
+        assertEquals(25_000L, p.amountPaise)
+        assertEquals(Direction.Debit, p.direction)
+    }
+
+    @Test
+    fun `failed and declined stay skipped even when the text also says debited`() {
+        assertEquals(SkipReason.NotCompleted, skipped("UPI txn of Rs 300 from a/c XX1234 failed. Amount debited, if any, will be reversed in 3 days."))
+    }
 }
