@@ -41,7 +41,10 @@ import com.smsledger.ui.settings.SettingsState
 import com.smsledger.ui.sheets.AddExpenseSheet
 import com.smsledger.ui.sheets.EditSheet
 import com.smsledger.ui.sheets.LimitSheet
+import com.smsledger.ui.today.SetupStep
+import com.smsledger.ui.today.SetupTarget
 import com.smsledger.ui.today.TodayScreen
+import com.smsledger.ui.model.TxKind
 import com.smsledger.ui.today.TodayState
 import java.time.LocalDate
 import java.time.YearMonth
@@ -70,6 +73,7 @@ internal fun TodayRoute(
     onOpen: (Overlay) -> Unit,
     onHistory: () -> Unit,
     onInsights: () -> Unit = {},
+    onAdd: () -> Unit = {},
 ) {
     val spent = store.spentTodayPaise
     val status = limitStatus(spent, store.limitPaise)
@@ -89,6 +93,7 @@ internal fun TodayRoute(
             monthSpentPaise = store.monthSpentPaise,
             week = store.lastWeek(),
             overExplanation = explain,
+            setup = setupSteps(store),
             // Only the sms build can turn capture on, so only it offers the row.
             captureOff = BuildConfig.SMS_CAPTURE && (!store.automatic || !SmsAccess.granted(LocalContext.current)),
         ),
@@ -96,6 +101,7 @@ internal fun TodayRoute(
         onOpenNeeds = { onOpen(Overlay.Needs) },
         onOpenHistory = onHistory,
         onOpenInsights = onInsights,
+        onAdd = onAdd,
         onTxClick = { sheets.editingTxId = it.id },
         listState = listState,
         contentPadding = padding,
@@ -138,6 +144,7 @@ internal fun SettingsRoute(store: LedgerStore, notifier: Notifier, sheets: Sheet
             lentReminder = store.lentReminder,
             notificationsAllowed = allowed,
             hasCrashReport = crashReport != null,
+            lastScanMillis = store.lastScanMillis,
         ),
         onEditLimit = { sheets.editingLimit = true },
         onOpenOwed = { onOpen(Overlay.Owed) },
@@ -286,4 +293,17 @@ internal fun InsightsRoute(store: LedgerStore, padding: PaddingValues, onDayClic
         onNextMonth = { if (back > 0) back-- },
         onDayClick = onDayClick,
     )
+}
+
+/** What is still worth doing after install: confirm accounts, and tag recent payments so Insights can group them. */
+private fun setupSteps(store: LedgerStore): List<SetupStep> = buildList {
+    val accountCards = store.needs.count { it is NeedsItem.NewAccount || it is NeedsItem.WhichAccount }
+    if (accountCards > 0) {
+        add(SetupStep("Confirm your accounts", "$accountCards waiting in To review", SetupTarget.Needs))
+    }
+    val untagged = store.transactions.count { it.kind == TxKind.Spend && it.categoryId == null && !it.excluded && it.daysAgo <= 60 }
+    if (untagged >= 5) {
+        val target = if (store.needs.any { it is NeedsItem.NewPayee || it is NeedsItem.Bulk }) SetupTarget.Needs else SetupTarget.History
+        add(SetupStep("Tag your payments", "$untagged recent ones have no category, so Insights can't group them", target))
+    }
 }

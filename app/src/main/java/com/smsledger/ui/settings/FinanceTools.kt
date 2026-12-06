@@ -2,12 +2,21 @@ package com.smsledger.ui.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import com.smsledger.ui.components.GroupedSection
+import com.smsledger.ui.components.RowDivider
+import com.smsledger.ui.components.SectionHeader
+import com.smsledger.ui.theme.LedgerTheme
+import com.smsledger.ui.theme.Space
+import com.smsledger.ui.theme.Size as Dims
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.smsledger.core.money.formatRupees
@@ -92,41 +101,96 @@ internal fun FinanceTools(rows: List<Tx>) {
     }
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { export(it,false) }
     val xlsx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { export(it,true) }
-    Column(Modifier.padding(16.dp)) {
-        TextButton(onClick = { expanded = !expanded }) { Text("Spending insights and account balances") }
-        if (expanded) Text(remember(rows.toList(),LocalDate.now()) { financeSummary(rows,LocalDate.now()) })
-        TextButton(onClick = { csv.launch("Yella-ledger.csv") }) { Text("Export CSV") }
-        TextButton(onClick = { xlsx.launch("Yella-ledger.xlsx") }) { Text("Export Excel") }
-        val ledger = (context.applicationContext as com.smsledger.SmsLedgerApplication).store
-        var budgetDialog by rememberSaveable { mutableStateOf(false) }
-        var budgetText by rememberSaveable { mutableStateOf("") }
-        TextButton(onClick = {
-            budgetText = if (ledger.monthlyBudget == 0L) "" else java.math.BigDecimal.valueOf(ledger.monthlyBudget,2).toPlainString()
-            budgetDialog = true
-        }) { Text(if (ledger.monthlyBudget > 0L) "Monthly budget  ${formatRupees(ledger.monthlyBudget)} · remaining ${formatRupees(ledger.monthlyBudget - ledger.monthSpentPaise)}" else "Set monthly budget") }
-        if (budgetDialog) AlertDialog(onDismissRequest={ budgetDialog = false },title={ Text("Monthly budget") },
-            text={ OutlinedTextField(budgetText,{ if (it.matches(Regex("""[0-9]{0,8}(?:\.[0-9]{0,2})?"""))) budgetText = it },label={ Text("Rupees (0 disables)") }) },
-            confirmButton={ TextButton(onClick={
-                ledger.changeMonthlyBudget(budgetText.toBigDecimalOrNull()?.movePointRight(2)?.toLong() ?: 0)
-                budgetDialog = false
-            }) { Text("Save") } })
-        ArchiveControls { feedback = it }
-        var locked by remember { mutableStateOf(com.smsledger.DeviceLock.enabled(context)) }
-        TextButton(onClick = {
-            val host = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
-                .filterIsInstance<androidx.fragment.app.FragmentActivity>().firstOrNull()
-            if (host != null) com.smsledger.DeviceLock.authenticate(host) { ok ->
-                if (ok && com.smsledger.DeviceLock.set(context,!locked)) {
-                    locked = !locked
-                    if (locked) {
-                        host.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                        context.getSystemService(android.app.NotificationManager::class.java).cancelAll()
-                    } else host.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                    scope.launch { com.smsledger.widget.LedgerWidget().updateAll(context) }
-                } else feedback = "Unlock with your enrolled biometric or device credential to change this setting"
+    val ledger = (context.applicationContext as com.smsledger.SmsLedgerApplication).store
+    var budgetDialog by rememberSaveable { mutableStateOf(false) }
+    var budgetText by rememberSaveable { mutableStateOf("") }
+    Column {
+        SectionHeader("Reports and budget")
+        GroupedSection {
+            ToolRow("Balances and repeat payments", "This week, this month, balances banks reported", onClick = { expanded = !expanded })
+            if (expanded) {
+                Text(
+                    remember(rows.toList(), LocalDate.now()) { financeSummary(rows, LocalDate.now()) },
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = Space.L, vertical = Space.S),
+                )
             }
-        }) { Text(if (locked) "Disable app lock" else "Enable app lock") }
-        if (feedback.isNotBlank()) Text(feedback)
+            RowDivider()
+            ToolRow("Export CSV", "Every transaction, without SMS text", onClick = { csv.launch("Yella-ledger.csv") })
+            RowDivider()
+            ToolRow("Export Excel", "Same data as a spreadsheet", onClick = { xlsx.launch("Yella-ledger.xlsx") })
+            RowDivider()
+            ToolRow(
+                "Monthly budget",
+                if (ledger.monthlyBudget > 0L) "${formatRupees(ledger.monthlyBudget)} · remaining ${formatRupees(ledger.monthlyBudget - ledger.monthSpentPaise)}" else "Not set",
+                onClick = {
+                    budgetText = if (ledger.monthlyBudget == 0L) "" else java.math.BigDecimal.valueOf(ledger.monthlyBudget,2).toPlainString()
+                    budgetDialog = true
+                },
+            )
+        }
+        SectionHeader("Backup and security")
+        GroupedSection {
+            ArchiveControls { feedback = it }
+            RowDivider()
+            AppLockRow(scope) { feedback = it }
+        }
+        if (feedback.isNotBlank()) {
+            Text(
+                feedback,
+                style = MaterialTheme.typography.bodySmall,
+                color = LedgerTheme.colors.textSecondary,
+                modifier = Modifier.padding(horizontal = Space.Gutter + Space.L, vertical = Space.S),
+            )
+        }
+    }
+    if (budgetDialog) AlertDialog(onDismissRequest={ budgetDialog = false },title={ Text("Monthly budget") },
+        text={ OutlinedTextField(budgetText,{ if (it.matches(Regex("""[0-9]{0,8}(?:\.[0-9]{0,2})?"""))) budgetText = it },label={ Text("Rupees (0 disables)") }) },
+        confirmButton={ TextButton(onClick={
+            ledger.changeMonthlyBudget(budgetText.toBigDecimalOrNull()?.movePointRight(2)?.toLong() ?: 0)
+            budgetDialog = false
+        }) { Text("Save") } })
+}
+
+/** One row of the reports and backup sections, styled like the rest of Settings. */
+@Composable
+internal fun ToolRow(title: String, subtitle: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+    val c = LedgerTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .defaultMinSize(minHeight = Dims.Row)
+            .padding(horizontal = Space.L, vertical = Space.M),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) c.text else c.textSecondary)
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+    }
+}
+
+@Composable
+private fun AppLockRow(scope: kotlinx.coroutines.CoroutineScope, message: (String) -> Unit) {
+    val context = LocalContext.current
+    run {
+        var locked by remember { mutableStateOf(com.smsledger.DeviceLock.enabled(context)) }
+        ToolRow(
+            if (locked) "Disable app lock" else "Enable app lock",
+            "Ask for fingerprint, face or phone PIN to open the app",
+            onClick = {
+                val host = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+                    .filterIsInstance<androidx.fragment.app.FragmentActivity>().firstOrNull()
+                if (host != null) com.smsledger.DeviceLock.authenticate(host) { ok ->
+                    if (ok && com.smsledger.DeviceLock.set(context,!locked)) {
+                        locked = !locked
+                        if (locked) {
+                            host.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                            context.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+                        } else host.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                        scope.launch { com.smsledger.widget.LedgerWidget().updateAll(context) }
+                    } else message("Unlock with your enrolled biometric or device credential to change this setting")
+                }
+            },
+        )
     }
 }
 
@@ -145,8 +209,9 @@ private fun ArchiveControls(message: (String) -> Unit) {
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) { selected = it.toString(); mode = "Restore" }
     }
-    TextButton(enabled = !busy,onClick = { backup.launch("Yella-backup.yella") }) { Text("Encrypted backup") }
-    TextButton(enabled = !busy,onClick = { restore.launch(arrayOf("application/octet-stream","*/*")) }) { Text("Restore into an empty ledger") }
+    ToolRow("Encrypted backup", "Save everything to one password-protected file", enabled = !busy, onClick = { backup.launch("Yella-backup.yella") })
+    RowDivider()
+    ToolRow("Restore from backup", "Only into an empty ledger", enabled = !busy, onClick = { restore.launch(arrayOf("application/octet-stream","*/*")) })
     if (mode.isNotEmpty()) AlertDialog(
         onDismissRequest = { if (!busy) { mode = ""; password = "" } },
         title = { Text(mode) },

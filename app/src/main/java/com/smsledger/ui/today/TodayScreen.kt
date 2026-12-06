@@ -22,6 +22,11 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +73,14 @@ data class TodayState(
     val week: List<DaySpend> = emptyList(),
     /** "Biggest today: ₹1,970 · UPI payment", shown only when over the limit. */
     val overExplanation: String? = null,
+    /** Things still to do after install; the card disappears when the list is empty. */
+    val setup: List<SetupStep> = emptyList(),
 )
+
+enum class SetupTarget { Needs, History }
+
+/** One line of the "Finish setting up" card. */
+data class SetupStep(val title: String, val subtitle: String, val target: SetupTarget)
 
 /**
  * Home (design.md §7), top to bottom: the date and large title, the day's answer in its own
@@ -85,6 +97,7 @@ fun TodayScreen(
     contentPadding: PaddingValues,
     onTurnOnCapture: () -> Unit = {},
     onOpenInsights: () -> Unit = {},
+    onAdd: () -> Unit = {},
 ) {
     val today = LocalDate.now()
     val c = LedgerTheme.colors
@@ -92,13 +105,23 @@ fun TodayScreen(
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         item(key = "statusBar") { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
         item(key = "title") {
-            Column(Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.L, bottom = Space.M)) {
-                Text(
-                    today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")).uppercase(),
-                    style = SectionStyle.copy(fontWeight = FontWeight.SemiBold),
-                    color = c.textSecondary,
-                )
-                Text("Today", style = LargeTitleStyle, color = c.text)
+            Row(
+                Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.L, bottom = Space.M),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")).uppercase(),
+                        style = SectionStyle.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.textSecondary,
+                    )
+                    Text("Today", style = LargeTitleStyle, color = c.text)
+                }
+                // The one filled action lives up here so it never covers a row's amount.
+                FilledIconButton(
+                    onClick = onAdd,
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = c.accent, contentColor = c.onAccent),
+                ) { Icon(Icons.Outlined.Add, contentDescription = "Add transaction") }
             }
         }
         item(key = "hero") {
@@ -126,6 +149,32 @@ fun TodayScreen(
                             Chevron()
                         }
                         WeekStrip(state.week, state.limitPaise)
+                    }
+                }
+            }
+        }
+        if (state.setup.isNotEmpty()) {
+            item(key = "setup") {
+                Column(Modifier.padding(top = Space.L)) {
+                    SectionHeader("Finish setting up", Modifier.padding(top = Space.S))
+                    GroupedSection {
+                        state.setup.forEachIndexed { index, step ->
+                            if (index > 0) RowDivider()
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { if (step.target == SetupTarget.Needs) onOpenNeeds() else onOpenHistory() }
+                                    .defaultMinSize(minHeight = Size.Row)
+                                    .padding(horizontal = Space.L, vertical = Space.M),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(step.title, style = MaterialTheme.typography.bodyLarge)
+                                    Text(step.subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                                }
+                                Chevron()
+                            }
+                        }
                     }
                 }
             }
