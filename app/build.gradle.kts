@@ -11,6 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "com.smsledger"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 36
         // CI passes -PversionCode / -PversionName from the release tag (.github/workflows/release.yml).
@@ -62,6 +63,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    sourceSets["androidTest"].assets.srcDir("$projectDir/schemas")
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -87,6 +90,8 @@ kotlin {
 
 dependencies {
     implementation(project(":core"))
+    implementation("net.zetetic:sqlcipher-android:4.12.0@aar")
+    implementation("androidx.biometric:biometric:1.1.0")
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)
@@ -103,4 +108,6 @@ dependencies {
     ksp(libs.room.compiler)
 
     testImplementation(libs.junit)
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }

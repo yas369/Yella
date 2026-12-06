@@ -313,7 +313,7 @@ class SmsCaptureTest {
         val s = store().setUp()
         s.addManual(45_000, TxKind.Spend, "food", "Lunch")
         val count = s.transactions.size
-        s.ingestScan(listOf(sms("HDFCBK", "Rs 450 debited from a/c XX4821", now.plusMinutes(30))), newestMillis = 10)
+        s.ingestScan(listOf(sms("HDFCBK", "Rs 450 debited from a/c XX4821 at Lunch", now.plusMinutes(30))), newestMillis = 10)
         assertEquals(count, s.transactions.size)
         val merged = s.transactions.first { it.payee == "Lunch" }
         assertEquals("HDFCBK|4821", merged.accountKey)

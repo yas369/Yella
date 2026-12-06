@@ -10,8 +10,8 @@ On-device Android app that builds a spending ledger from bank SMS and shows how 
 | Module | What |
 |---|---|
 | `core/` | Pure Kotlin/JVM: parsing, ledger rules, formatting. No Android code. |
-| `tools/corpus/` | Developer CLI that runs `core` over an SMS XML export. Never shipped. |
-| `app/` | Android app: Room, SMS reading, WorkManager, Compose UI. |
+| `tools/corpus/` | Developer CLI that runs `core` over locally labeled SMS examples. Never shipped. |
+| `app/` | Android app: Room, SMS reading, JobScheduler, Compose UI. |
 
 ## Build
 
@@ -26,7 +26,7 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
 | Core tests | `./gradlew :core:test` |
 | App unit tests (both builds) | `./gradlew testOfflineDebugUnitTest testSmsDebugUnitTest` |
 | Debug APKs | `./gradlew assembleOfflineDebug assembleSmsDebug` |
-| Corpus report | `./gradlew :tools:corpus:run --args="<report> <path-to-export.xml>"` |
+| Corpus report | `./gradlew :tools:corpus:run --args="benchmark <path-to-labeled.tsv>"` |
 
 SMS exports go in `data/` (gitignored). Never commit real messages.
 
@@ -42,3 +42,10 @@ Two builds from one codebase. Both share the application id and debug key, so in
 Google Play Protect blocks apps that *declare* SMS permissions when they're installed from a file (browser, Files, chat apps). That check runs at install time, before the app can show its consent screen, which is why the `sms` build installs over USB or from the Play Store instead.
 
 **Privacy, both builds:** no `INTERNET` permission, no account, no analytics, Android backup and device transfer disabled. SMS are processed on the phone only, and only messages from accounts you confirm are stored.
+
+### Settings and offline tools
+Settings includes weekly/monthly spending, category totals, a monthly budget, possible recurring payments, and balances explicitly reported by bank SMS. Reconciliation compares two reported balances when every intervening ledger movement has a readable direction. A repeated amount and payee at weekly or monthly intervals is a suggestion, not a subscription confirmation.
+
+CSV and Excel exports include ledger rows without SMS bodies. Encrypted backups include ledger data, review items and settings. Choose a local destination and keep the backup password. Restore into an empty ledger and re-enable SMS capture after reviewing the restored accounts. The optional app lock accepts an enrolled biometric or device credential. The Room ledger uses SQLCipher with an Android Keystore-wrapped database password.
+
+Run the local parser benchmark with `./gradlew :tools:corpus:run --args="benchmark /path/to/labeled.tsv"`. Use a private tab-separated file without a header, with direction (Debit, Credit or Skip), integer paise, and SMS body. It reports exact amount/direction precision and recall. Keep actual messages outside version control.

@@ -1,5 +1,7 @@
 package com.smsledger.data
 
+import kotlinx.coroutines.sync.withLock
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -154,13 +156,34 @@ class LedgerStore(
 
     private var nextId = 1L
 
-    suspend fun load() {
+    internal suspend fun reload() { loaded = false; load() }
+
+    var retryFrom = Long.MAX_VALUE
+        private set
+
+    fun beginRetryPass() { retryFrom = Long.MAX_VALUE }
+
+    var monthlyBudget by mutableStateOf(0L)
+        private set
+
+    fun changeMonthlyBudget(amount: Long) {
+        require(amount >= 0)
+        monthlyBudget = amount
+        disk.savePrefs(prefs())
+    }
+
+    private val loadLock = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun load() = loadLock.withLock {
+        if (loaded) return@withLock
         val (data, prefs) = disk.load()
         put(data)
         nextId = (data.transactions.maxOfOrNull { it.id } ?: 0L) + 1
         nextNeedId = (data.sms.needs.maxOfOrNull { it.id } ?: 0L) + 1
         processed.clear(); processed += disk.processedKeys()
         onboarded = prefs.onboarded
+        retryFrom = prefs.retryFrom
+        monthlyBudget = prefs.monthlyBudget
         limitPaise = prefs.limitPaise
         darkOverride = prefs.darkOverride
         automatic = prefs.automatic
@@ -198,6 +221,8 @@ class LedgerStore(
         sightings = sightings.flatMapTo(HashSet()) { (account, keys) -> keys.map { "$account\t$it" } },
         aliases = aliases.mapTo(HashSet()) { (alias, lead) -> "${alias.key}\t${lead.key}" },
         differentPairs = differentPairs.toSet(),
+        monthlyBudget = monthlyBudget,
+        retryFrom = retryFrom,
     )
 
     /** null = never changed: the product defaults (bills, rent and EMI don't count). */
@@ -264,6 +289,8 @@ class LedgerStore(
     fun deleteAll() {
         disk.clear()
         put(LedgerData())
+        retryFrom = Long.MAX_VALUE
+        monthlyBudget = 0
         nextId = 1
         nextNeedId = 1
         processed.clear()
@@ -388,10 +415,10 @@ class LedgerStore(
     }
 
     /** Runs [block], then saves whatever it changed. Every mutation goes through here. */
-    private fun <T> write(block: () -> T): T {
+    private fun <T> write(processedKeys: Collection<String> = emptyList(), block: () -> T): T {
         val before = data()
         val result = block()
-        disk.save(before, data())
+        disk.saveIngest(before, data(), processedKeys)
         return result
     }
 
@@ -412,9 +439,9 @@ class LedgerStore(
             val note = when {
                 repaid == 0L -> ""
                 income == 0L -> "Repaid"
-                else -> "Repaid + income"
+                else -> "Repaid ${formatRupees(repaid)} + income ${formatRupees(income)}"
             }
-            insert(Tx(nextId++, name, "Manual", clock(), amountPaise, TxKind.Income, note = note))
+            insert(Tx(nextId++, name, "Manual", clock(), amountPaise, TxKind.Income, note = note, repaymentPaise = repaid, originalCredit = true))
             return@write when {
                 repaid == 0L -> "Added ${formatRupees(amountPaise)} received"
                 repaid < owed -> "$name repaid ${formatRupees(repaid)} · ${formatRupees(owed - repaid)} still owed"
@@ -440,12 +467,32 @@ class LedgerStore(
         "${name?.name} for $scope$note"
     }
 
+    private fun changeTrackedRow(old: Tx, replacement: Tx): Tx {
+        if (!old.excluded && old.kind == TxKind.Lent)
+            lentBook = lentBook.cancelLend(old.payee,old.amountPaise)
+        val oldRepayment = old.repaymentPaise ?: if (old.note == "Repaid") old.amountPaise else 0L
+        if (!old.excluded && old.kind == TxKind.Income && oldRepayment > 0)
+            lentBook = lentBook.cancelRepayment(old.payee,oldRepayment,old.date)
+        if (!replacement.excluded && replacement.kind == TxKind.Lent)
+            lentBook = lentBook.lend(replacement.payee,replacement.amountPaise,replacement.date)
+        if (!replacement.excluded && replacement.kind == TxKind.Income) {
+            val (book,income) = lentBook.repay(replacement.payee,replacement.amountPaise,replacement.date)
+            lentBook = book
+            val repaid = replacement.amountPaise - income
+            val note = when {
+                repaid == 0L -> replacement.note.takeUnless { it.startsWith("Repaid") }.orEmpty()
+                income == 0L -> "Repaid"
+                else -> "Repaid ${formatRupees(repaid)} + income ${formatRupees(income)}"
+            }
+            return replacement.copy(note = note,repaymentPaise = repaid)
+        }
+        return replacement.copy(repaymentPaise = 0,note = replacement.note.takeUnless { it.startsWith("Repaid") }.orEmpty())
+    }
+
     /** Lent / self-transfer toggles (§9). Marking lent opens a debt; un-marking removes it. */
     fun setKind(tx: Tx, kind: TxKind): String = write {
         val current = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
-        if (current.kind == TxKind.Lent && kind != TxKind.Lent) lentBook = lentBook.cancelLend(current.payee, current.amountPaise)
-        if (kind == TxKind.Lent && current.kind != TxKind.Lent) lentBook = lentBook.lend(current.payee, current.amountPaise, current.date)
-        replace(current.copy(kind = kind))
+        if (kind != current.kind) replace(changeTrackedRow(current,current.copy(kind = kind)))
         when (kind) {
             TxKind.Lent -> "Lent to ${current.payee} · not counted, added to Owed to you"
             TxKind.Transfer -> "Marked as self-transfer · not counted"
@@ -457,18 +504,15 @@ class LedgerStore(
     fun editDetails(tx: Tx, amountPaise: Long, kind: TxKind, payee: String): String = write {
         val current = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
         val name = payee.trim().ifBlank { current.payee }
-        if (current.kind == TxKind.Lent) {
-            lentBook = lentBook.cancelLend(current.payee, current.amountPaise).lend(name, amountPaise, current.date)
-        }
-        replace(current.copy(amountPaise = amountPaise, kind = kind, payee = name))
+        if (current.amountPaise != amountPaise || current.kind != kind || current.payee != name)
+            replace(changeTrackedRow(current,current.copy(amountPaise = amountPaise, kind = kind, payee = name)))
         "Updated"
     }
 
     /** "Not a transaction" (§10): kept in history, removed from every total. */
     fun setExcluded(tx: Tx, excluded: Boolean): String = write {
         val current = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
-        if (excluded && current.kind == TxKind.Lent) lentBook = lentBook.cancelLend(current.payee, current.amountPaise)
-        replace(current.copy(excluded = excluded))
+        if (excluded != current.excluded) replace(changeTrackedRow(current,current.copy(excluded = excluded)))
         if (excluded) "Not a transaction · removed from totals" else "Counted again"
     }
 
@@ -549,7 +593,7 @@ class LedgerStore(
     fun resolveTransfer(item: NeedsItem.PossibleTransfer, isTransfer: Boolean): String = write {
         needs.remove(item)
         if (!isTransfer) return@write "Kept as separate payments"
-        transactions.replaceAll { if (it.id == item.outTxId || it.id == item.inTxId) it.copy(kind = TxKind.Transfer) else it }
+        transactions.replaceAll { if (it.id == item.outTxId || it.id == item.inTxId) changeTrackedRow(it,it.copy(kind = TxKind.Transfer)) else it }
         "Paired as self-transfer · not counted"
     }
 
@@ -695,10 +739,8 @@ class LedgerStore(
     fun ingestScan(messages: List<RawSms>, newestMillis: Long): Int {
         if (!automatic) return 0
         val added = ingest(messages)
-        if (newestMillis > lastScanMillis) {
-            lastScanMillis = newestMillis
-            disk.savePrefs(prefs())
-        }
+        lastScanMillis = maxOf(lastScanMillis,newestMillis)
+        disk.savePrefs(prefs())
         return added
     }
 
@@ -807,7 +849,7 @@ class LedgerStore(
         if (fresh.isEmpty()) return 0
         val done = ArrayList<String>(fresh.size)
         var added = 0
-        write {
+        write(done) {
             val batch = ArrayList<Tx>()
             // Messages are read oldest first, so batch rows are in time order: rows that fell out of
             // the look-back window stay out, and each message only looks at its own last day.
@@ -821,8 +863,13 @@ class LedgerStore(
                 while (windowStart < batch.size && Duration.between(batch[windowStart].at, sms.at) > window) windowStart++
                 // One message the readers choke on must not stop the import. It is left unmarked,
                 // so a later version of the app reads it again.
-                val outcome = runCatching { SmsIngest.process(sms, context(sms, nearby, batch.subList(windowStart, batch.size))) }.getOrNull()
-                    ?: return@forEach
+                val outcome = try {
+                    SmsIngest.process(sms, context(sms, nearby, batch.subList(windowStart, batch.size)))
+                } catch (e: Exception) {
+                    val at = sms.at.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    retryFrom = minOf(retryFrom,at - 1)
+                    return@forEach
+                }
                 if (outcome !is Outcome.NewAccount) done += sms.key
                 if (apply(sms, outcome, batch)) added++
             }
@@ -833,7 +880,6 @@ class LedgerStore(
             refreshBulk()
         }
         processed += done
-        disk.markProcessed(done)
         if (sightingsChanged) {
             sightingsChanged = false
             disk.savePrefs(prefs())
@@ -841,7 +887,8 @@ class LedgerStore(
         return added
     }
 
-    private fun Tx.direction(): Direction = if (kind == TxKind.Income) Direction.Credit else Direction.Debit
+    private fun Tx.direction(): Direction = if (originalCredit == true || kind == TxKind.Income ||
+        (kind == TxKind.Transfer && originalCredit == null && (sms?.let(com.smsledger.core.sms.TransactionParser::parse) as? com.smsledger.core.sms.ParseResult.Parsed)?.direction == Direction.Credit)) Direction.Credit else Direction.Debit
 
     private fun context(sms: RawSms, nearby: List<Int>, batch: List<Tx>): IngestContext {
         // [nearby] holds positions in the saved list, which is not reordered during an import. Rows are looked up live, so a row changed earlier in this import (merged, paired) is seen as it is now.
@@ -856,7 +903,7 @@ class LedgerStore(
             .toList()
         val manual = near
             .filter { it.accountKey == null && it.account == MANUAL && minutes(it) <= SmsDefaults.MANUAL_MERGE_HOURS * 60 }
-            .map { Candidate(it.id, it.amountPaise, it.direction(), it.at, MANUAL) }.toList()
+            .map { Candidate(it.id, it.amountPaise, it.direction(), it.at, MANUAL, payee = it.payee) }.toList()
         return IngestContext(
             senders = senders,
             mine = withSpellings(mineAccounts),
@@ -929,19 +976,21 @@ class LedgerStore(
         val moneyIn = out.direction == Direction.Credit
         val payee = out.counterparty ?: if (account.isWallet && moneyIn) "Added to ${account.shortLabel}" else account.shortLabel
         var note = ""
+        var repayment = 0L
         var kind = if (moneyIn) TxKind.Income else TxKind.Spend
-        if (moneyIn && out.counterparty != null && lentBook.outstanding(payee) > 0) {
+        if (out.transfer?.confidence != Confidence.Auto && moneyIn && out.counterparty != null && lentBook.outstanding(payee) > 0) {
             // §9: a repayment from someone who owes you closes the debt instead of counting as income.
             val (book, income) = lentBook.repay(payee, out.amountPaise, sms.at.toLocalDate())
             lentBook = book
-            note = if (income == 0L) "Repaid" else "Repaid + income"
+            repayment = out.amountPaise - income
+            note = if (income == 0L) "Repaid" else "Repaid ${formatRupees(out.amountPaise - income)} + income ${formatRupees(income)}"
         }
         val id = nextId++
         val pairing = out.transfer
         when (pairing?.confidence) {
             Confidence.Auto -> {
                 kind = TxKind.Transfer
-                update(pairing.otherId, batch) { it.copy(kind = TxKind.Transfer) }
+                update(pairing.otherId, batch) { changeTrackedRow(it,it.copy(kind = TxKind.Transfer)) }
             }
             Confidence.Possible -> {
                 val other = find(pairing.otherId, batch)
@@ -960,7 +1009,7 @@ class LedgerStore(
             null -> Unit
         }
         val category = if (kind == TxKind.Spend) CategoryRules.categoryFor(payee, payeeRules) else null
-        batch += Tx(id, payee, account.shortLabel, sms.at, out.amountPaise, kind, category, sms.body, note, accountKey = account.key, upiRef = out.upiRef)
+        batch += Tx(id, payee, account.shortLabel, sms.at, out.amountPaise, kind, category, sms.body, note, accountKey = account.key, upiRef = out.upiRef, originalCredit = moneyIn, repaymentPaise = repayment)
         // §11/§15: a new payee is asked once; older imports don't flood the queue.
         if (kind == TxKind.Spend && category == null && Duration.between(sms.at, clock()).toDays() <= NEW_PAYEE_DAYS &&
             needs.none { (it as? NeedsItem.NewPayee)?.payee?.let(CategoryRules::payeeKey) == CategoryRules.payeeKey(payee) }

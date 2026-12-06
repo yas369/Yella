@@ -63,6 +63,7 @@ data class SettingsState(
 fun SettingsScreen(
     state: SettingsState,
     onEditLimit: () -> Unit,
+    transactions: List<com.smsledger.ui.model.Tx> = emptyList(),
     onOpenOwed: () -> Unit,
     onDarkOverride: (Boolean?) -> Unit,
     onAddWidget: () -> Unit,
@@ -91,6 +92,9 @@ fun SettingsScreen(
                 row { Setting("Categories", "Which ones count toward the daily limit", chevron = true, onClick = onOpenCategories) }
                 row { Setting("Owed to you", "Money you've lent", chevron = true, onClick = onOpenOwed) }
             }
+        }
+        item {
+            FinanceTools(transactions)
         }
         item {
             Group("SMS capture") {

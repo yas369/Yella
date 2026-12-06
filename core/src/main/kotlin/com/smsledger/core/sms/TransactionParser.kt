@@ -43,6 +43,7 @@ object TransactionParser {
     private val NOT_COMPLETED_SOFT = Regex(
         """(?i)\b(request(?:ed|s)?|autopay set ?up|created|revoked|expired|scheduled)\b""",
     )
+    private val RegexSupportBoundary = Regex("""(?i)[.!?]\s*(?:if (?:this|your|the) (?:transaction|payment|request) (?:failed|was declined)|for (?:failed|declined) (?:payments|transactions))\b""")
     private val MANDATE = Regex("""(?i)\b(mandate|autopay|auto[\s\-]pay|standing instruction)\b""")
 
     // §5 row 3: carries an amount but moves no money.
@@ -102,8 +103,10 @@ object TransactionParser {
         if (OTP.containsMatchIn(body)) return SkipReason.Otp
         val verbs = verbs(body)
         val strong = verbs.any { it.strong }
-        if (NOT_COMPLETED.containsMatchIn(body)) return SkipReason.NotCompleted
-        if (!strong && NOT_COMPLETED_SOFT.containsMatchIn(body)) return SkipReason.NotCompleted
+        // Banks may append conditional help after an otherwise completed transaction.
+        val statusText = body.substringBefore(RegexSupportBoundary.find(body)?.value ?: "\u0000")
+        if (NOT_COMPLETED.containsMatchIn(statusText)) return SkipReason.NotCompleted
+        if (!strong && NOT_COMPLETED_SOFT.containsMatchIn(statusText)) return SkipReason.NotCompleted
         // A mandate set-up has no completed verb; an executed mandate payment does, and counts.
         if (MANDATE.containsMatchIn(body) && !strong) return SkipReason.NotCompleted
         if (EARMARKED.containsMatchIn(body)) return SkipReason.NotCompleted
