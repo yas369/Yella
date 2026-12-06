@@ -172,7 +172,8 @@ class SmsIngestTest {
         val close = SmsIngest.process(sms("CUBANK", "A/c XX1234: outflow of 75.50 noted towards 129341027700 at the branch counter now"), learned)
         assertEquals(7_550L, (close as Outcome.Add).amountPaise)
         val different = SmsIngest.process(sms("CUBANK", "A/c XX1234: cheque book of 25 leaves dispatched, ref 129341027700"), learned)
-        assertEquals(Outcome.Unreadable(cub), different)
+        // No figure that looks like money in it, so it is skipped instead of raising a card.
+        assertEquals(Outcome.Skip(SkipReason.NoAmount), different)
     }
 
     @Test

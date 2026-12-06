@@ -3,7 +3,7 @@ package com.smsledger.core.sms
 enum class Direction { Debit, Credit }
 
 /** Why a message was ignored (logic.md §2 `ignore_reason`). */
-enum class SkipReason { Otp, NotCompleted, BalanceOnly, Promo, NoAccount, Duplicate }
+enum class SkipReason { Otp, NotCompleted, BalanceOnly, Promo, NoAccount, Duplicate, NoAmount }
 
 sealed interface ParseResult {
     /** Transaction-shaped (§8.0): passed the pre-filter, has a completed verb and an eligible amount. */
@@ -122,6 +122,8 @@ object TransactionParser {
 
     fun parse(body: String): ParseResult {
         prefilter(body)?.let { return ParseResult.Skipped(it) }
+        // No figure that looks like money ("crossed the declared Annual Income", "UPI PIN set"): nothing to pick.
+        if (!Patterns.hasMoneyLikeNumber(body)) return ParseResult.Skipped(SkipReason.NoAmount)
         val verb = pick(verbs(body)) ?: return ParseResult.Unreadable
         // Promo wording with only a noun like "purchase" or "cashback" is not certain enough to count.
         if (!verb.strong && isPromo(body)) return ParseResult.Unreadable
@@ -131,7 +133,7 @@ object TransactionParser {
             direction = verb.direction,
             maskedDigits = Patterns.maskedDigits(body),
             upiRef = Patterns.upiRef(body),
-            counterparty = Patterns.counterparty(body),
+            counterparty = Patterns.counterparty(body, credit = verb.direction == Direction.Credit),
         )
     }
 }

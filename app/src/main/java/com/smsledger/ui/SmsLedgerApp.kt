@@ -108,6 +108,8 @@ fun SmsLedgerApp(store: LedgerStore) {
     }
 
     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
+    // A day tapped on the Insights chart: History opens showing just that day.
+    var historyDay by remember { mutableStateOf<java.time.LocalDate?>(null) }
     var overlay by rememberSaveable { mutableStateOf(Overlay.None) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -177,23 +179,11 @@ fun SmsLedgerApp(store: LedgerStore) {
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = { LedgerNavBar(tab) { tab = it } },
-            floatingActionButton = {
-                if (tab == Tab.Today) {
-                    // The screen's one filled action: add a transaction by hand.
-                    FloatingActionButton(
-                        onClick = { sheets.adding = true },
-                        shape = Radius.Pill,
-                        containerColor = LedgerTheme.colors.accent,
-                        contentColor = LedgerTheme.colors.onAccent,
-                        elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
-                    ) { Icon(Icons.Outlined.Add, contentDescription = "Add transaction") }
-                }
-            },
         ) { padding ->
             when (tab) {
-                Tab.Today -> TodayRoute(store, sheets, todayList, padding, onOpen = { overlay = it }, onHistory = { tab = Tab.History })
-                Tab.Insights -> InsightsRoute(store, padding)
-                Tab.History -> HistoryRoute(store, sheets, padding)
+                Tab.Today -> TodayRoute(store, sheets, todayList, padding, onOpen = { overlay = it }, onHistory = { tab = Tab.History }, onInsights = { tab = Tab.Insights }, onAdd = { sheets.adding = true })
+                Tab.Insights -> InsightsRoute(store, padding, onDayClick = { day -> historyDay = day; tab = Tab.History })
+                Tab.History -> HistoryRoute(store, sheets, padding, focusDay = historyDay, onFocusConsumed = { historyDay = null })
                 Tab.Settings -> SettingsRoute(store, notifier, sheets, padding, onOpen = { overlay = it })
             }
         }

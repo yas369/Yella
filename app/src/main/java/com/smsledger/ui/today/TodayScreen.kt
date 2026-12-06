@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,12 +22,18 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import com.smsledger.core.ledger.DaySpend
 import com.smsledger.core.limit.LimitStatus
 import com.smsledger.core.money.formatRupeesWhole
 import com.smsledger.ui.components.Chevron
@@ -36,6 +43,7 @@ import com.smsledger.ui.components.LimitHero
 import com.smsledger.ui.components.RowDivider
 import com.smsledger.ui.components.SectionHeader
 import com.smsledger.ui.components.TransactionRow
+import com.smsledger.ui.components.WeekStrip
 import com.smsledger.ui.components.grouped
 import com.smsledger.ui.model.Category
 import com.smsledger.ui.model.Tx
@@ -61,7 +69,18 @@ data class TodayState(
     val monthSpentPaise: Long,
     /** Manual mode or SMS access revoked: Home shows one "Turn on" row (design.md §9). */
     val captureOff: Boolean = false,
+    /** The last 7 days, oldest first, for the small week strip. */
+    val week: List<DaySpend> = emptyList(),
+    /** "Biggest today: ₹1,970 · UPI payment", shown only when over the limit. */
+    val overExplanation: String? = null,
+    /** Things still to do after install; the card disappears when the list is empty. */
+    val setup: List<SetupStep> = emptyList(),
 )
+
+enum class SetupTarget { Needs, History }
+
+/** One line of the "Finish setting up" card. */
+data class SetupStep(val title: String, val subtitle: String, val target: SetupTarget)
 
 /**
  * Home (design.md §7), top to bottom: the date and large title, the day's answer in its own
@@ -77,6 +96,8 @@ fun TodayScreen(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onTurnOnCapture: () -> Unit = {},
+    onOpenInsights: () -> Unit = {},
+    onAdd: () -> Unit = {},
 ) {
     val today = LocalDate.now()
     val c = LedgerTheme.colors
@@ -84,17 +105,79 @@ fun TodayScreen(
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         item(key = "statusBar") { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
         item(key = "title") {
-            Column(Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.L, bottom = Space.M)) {
-                Text(
-                    today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")).uppercase(),
-                    style = SectionStyle.copy(fontWeight = FontWeight.SemiBold),
-                    color = c.textSecondary,
-                )
-                Text("Today", style = LargeTitleStyle, color = c.text)
+            Row(
+                Modifier.fillMaxWidth().padding(start = Space.Gutter, end = Space.Gutter, top = Space.L, bottom = Space.M),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")).uppercase(),
+                        style = SectionStyle.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.textSecondary,
+                    )
+                    Text("Today", style = LargeTitleStyle, color = c.text)
+                }
+                // The one filled action lives up here so it never covers a row's amount.
+                FilledIconButton(
+                    onClick = onAdd,
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = c.accent, contentColor = c.onAccent),
+                ) { Icon(Icons.Outlined.Add, contentDescription = "Add transaction") }
             }
         }
         item(key = "hero") {
-            GroupedSection { LimitHero(state.status, state.spentPaise, state.limitPaise, Modifier.padding(Space.L)) }
+            GroupedSection {
+                LimitHero(state.status, state.spentPaise, state.limitPaise, Modifier.padding(Space.L))
+                state.overExplanation?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.textSecondary,
+                        modifier = Modifier.padding(start = Space.L, end = Space.L, bottom = Space.L),
+                    )
+                }
+            }
+        }
+        if (state.week.isNotEmpty()) {
+            item(key = "week") {
+                GroupedSection(Modifier.padding(top = Space.L)) {
+                    Column(
+                        Modifier.fillMaxWidth().clickable(onClick = onOpenInsights).padding(Space.L),
+                        verticalArrangement = Arrangement.spacedBy(Space.S),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Last 7 days", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Chevron()
+                        }
+                        WeekStrip(state.week, state.limitPaise)
+                    }
+                }
+            }
+        }
+        if (state.setup.isNotEmpty()) {
+            item(key = "setup") {
+                Column(Modifier.padding(top = Space.L)) {
+                    SectionHeader("Finish setting up", Modifier.padding(top = Space.S))
+                    GroupedSection {
+                        state.setup.forEachIndexed { index, step ->
+                            if (index > 0) RowDivider()
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { if (step.target == SetupTarget.Needs) onOpenNeeds() else onOpenHistory() }
+                                    .defaultMinSize(minHeight = Size.Row)
+                                    .padding(horizontal = Space.L, vertical = Space.M),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(step.title, style = MaterialTheme.typography.bodyLarge)
+                                    Text(step.subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                                }
+                                Chevron()
+                            }
+                        }
+                    }
+                }
+            }
         }
         item(key = "summary") {
             GroupedSection(Modifier.padding(top = Space.L)) {

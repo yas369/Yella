@@ -16,6 +16,7 @@ import com.smsledger.core.ledger.InsightsSnapshot
 import com.smsledger.core.ledger.LedgerEntry
 import com.smsledger.core.ledger.LedgerMath
 import com.smsledger.core.ledger.LentBook
+import com.smsledger.core.ledger.PayeeNames
 import com.smsledger.core.ledger.LentEventKind
 import com.smsledger.core.limit.AlertPolicy
 import com.smsledger.core.limit.LimitAlert
@@ -64,6 +65,9 @@ private const val NEW_PAYEE_DAYS = 30L
 /** This many untagged payments to one payee become one "Tag in one go" card (§15.5). */
 private const val BULK_MIN = 3
 
+/** To review shows the last this-many days first; anything older waits in an "Older" pile. */
+private const val NEEDS_RECENT_DAYS = 60L
+
 /** Messages read per step of a first import, between pauses that let the screen draw. */
 private const val IMPORT_CHUNK = 250
 
@@ -108,6 +112,34 @@ class LedgerStore(
     val transactions = mutableStateListOf<Tx>()
     /** Questions raised by SMS capture (§15.2). Saved, so nothing raised is lost on restart (§7). */
     val needs = mutableStateListOf<NeedsItem>()
+
+    /**
+     * The "To review" list as shown: the card behind the newest message first. Cards that carry a
+     * message time use it; a new-payee or transfer card uses the time of its transaction, and a bulk
+     * card the newest payment to that payee. Ties fall back to the newest card. Display only: the
+     * stored order is untouched.
+     */
+    val needsNewestFirst: List<NeedsItem>
+        get() = needs.sortedWith(compareByDescending<NeedsItem> { needTime(it) ?: LocalDateTime.MIN }.thenByDescending { it.id })
+
+    private fun needTime(item: NeedsItem): LocalDateTime? = when (item) {
+        is NeedsItem.Unreadable -> item.at
+        is NeedsItem.WhichAccount -> item.at
+        is NeedsItem.NewAccount -> item.at
+        is NeedsItem.NewPayee -> transactions.firstOrNull { it.id == item.txId }?.at
+        is NeedsItem.PossibleTransfer -> transactions.filter { it.id == item.outTxId || it.id == item.inTxId }.maxOfOrNull { it.at }
+        is NeedsItem.Bulk -> transactions.filter { CategoryRules.payeeKey(it.payee) == CategoryRules.payeeKey(item.payee) }.maxOfOrNull { it.at }
+    }
+
+    /** True for a card whose message is more than [NEEDS_RECENT_DAYS] days old. Cards with no known time count as recent. */
+    fun isOlderNeed(item: NeedsItem): Boolean = needTime(item)?.toLocalDate()?.isBefore(today.minusDays(NEEDS_RECENT_DAYS)) ?: false
+
+    /** "Skip all older": clears the Older pile in one go. Undo brings it back. */
+    fun skipOlderNeeds(): String = write {
+        val old = needs.filter { isOlderNeed(it) }
+        needs.removeAll(old.toSet())
+        "Skipped ${old.size} older ${if (old.size == 1) "item" else "items"}"
+    }
 
     /** Automatic mode (§2): SMS capture on. */
     var automatic by mutableStateOf(false)
@@ -178,6 +210,7 @@ class LedgerStore(
         if (loaded) return@withLock
         val (data, prefs) = disk.load()
         put(data)
+        dropNamelessCards()
         nextId = (data.transactions.maxOfOrNull { it.id } ?: 0L) + 1
         nextNeedId = (data.sms.needs.maxOfOrNull { it.id } ?: 0L) + 1
         processed.clear(); processed += disk.processedKeys()
@@ -345,11 +378,28 @@ class LedgerStore(
     val owedPaise: Long get() = lentBook.totalOutstanding
 
     /** Totals for the Insights tab: the last [days] days, this month by category and account, and the month summary. */
-    fun insights(days: Int = 7): InsightsSnapshot = Insights.snapshot(entries, today, days, notDaily, MANUAL)
+    fun insights(days: Int = 7, month: YearMonth = YearMonth.from(today)): InsightsSnapshot =
+        Insights.snapshot(entries, today, days, notDaily, MANUAL, month)
+
+    /** The last 7 days as the daily limit counts them, for Home's week strip. */
+    fun lastWeek(): List<com.smsledger.core.ledger.DaySpend> = Insights.lastDays(entries, today, 7, notDaily)
+
+    /** The biggest payment that counts toward today's limit, for "Over by ₹X, mostly …". */
+    fun biggestCountedToday(): Tx? = transactions
+        .filter { it.date == today && LedgerMath.countsTowardDailyLimit(it.toEntry(), notDaily) }
+        .maxByOrNull { it.amountPaise }
 
     val debtors: List<Debtor> get() = lentBook.owing.map { it.toDebtor() }
 
-    fun similarCount(tx: Tx): Int = CategoryRules.similarCount(entries, tx.toEntry())
+    /** Labels the app falls back to when a message names no payee, so they are never treated as one. */
+    private val accountLabels: Set<String> get() =
+        (accounts.map { it.account.shortLabel } + accounts.map { it.account.label } + transactions.map { it.account }).toSet()
+
+    /** True when the row names a real payee, so "all payments to X" and bulk tagging make sense. */
+    fun hasNamedPayee(tx: Tx): Boolean = PayeeNames.isNamed(tx.payee, accountLabels + tx.account)
+
+    /** "All like this" only counts rows that share a named payee; a nameless row stands alone. */
+    fun similarCount(tx: Tx): Int = if (hasNamedPayee(tx)) CategoryRules.similarCount(entries, tx.toEntry()) else 1
 
     /** Untagged debits from [payee] — what a "Tag in one go" card covers. */
     fun untaggedCount(payee: String): Int =
@@ -458,11 +508,14 @@ class LedgerStore(
     /** Category from the edit sheet or Needs you. Always becomes the payee's rule (§11). */
     fun setCategory(tx: Tx, categoryId: String, allLikeThis: Boolean): String = write {
         val target = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
-        val updated = CategoryRules.apply(entries, target.toEntry(), categoryId, allLikeThis).associate { it.id to it.categoryId }
+        // A row with no real payee (account label, opaque handle) only ever tags itself.
+        val named = hasNamedPayee(target)
+        val widen = allLikeThis && named
+        val updated = CategoryRules.apply(entries, target.toEntry(), categoryId, widen).associate { it.id to it.categoryId }
         transactions.replaceAll { it.copy(categoryId = updated[it.id]) }
-        payeeRules[CategoryRules.payeeKey(tx.payee)] = categoryId
+        if (named) payeeRules[CategoryRules.payeeKey(tx.payee)] = categoryId
         val name = category(categoryId)
-        val scope = if (allLikeThis) "all ${tx.payee} payments" else tx.payee
+        val scope = if (widen) "all ${PayeeNames.display(tx.payee)} payments" else PayeeNames.display(tx.payee)
         val note = if (name?.countsDaily == false) " · not counted toward the daily limit" else ""
         "${name?.name} for $scope$note"
     }
@@ -974,7 +1027,9 @@ class LedgerStore(
             return false
         }
         val moneyIn = out.direction == Direction.Credit
-        val payee = out.counterparty ?: if (account.isWallet && moneyIn) "Added to ${account.shortLabel}" else account.shortLabel
+        val payee = out.counterparty?.let { if (PayeeNames.isOpaque(it)) PayeeNames.UPI_PAYMENT else it }
+            ?: if (account.isWallet && moneyIn) "Added to ${account.shortLabel}" else account.shortLabel
+        val named = PayeeNames.isNamed(payee, accountLabels + account.shortLabel)
         var note = ""
         var repayment = 0L
         var kind = if (moneyIn) TxKind.Income else TxKind.Spend
@@ -1008,10 +1063,10 @@ class LedgerStore(
             }
             null -> Unit
         }
-        val category = if (kind == TxKind.Spend) CategoryRules.categoryFor(payee, payeeRules) else null
+        val category = if (kind == TxKind.Spend && named) CategoryRules.categoryFor(payee, payeeRules) else null
         batch += Tx(id, payee, account.shortLabel, sms.at, out.amountPaise, kind, category, sms.body, note, accountKey = account.key, upiRef = out.upiRef, originalCredit = moneyIn, repaymentPaise = repayment)
         // §11/§15: a new payee is asked once; older imports don't flood the queue.
-        if (kind == TxKind.Spend && category == null && Duration.between(sms.at, clock()).toDays() <= NEW_PAYEE_DAYS &&
+        if (kind == TxKind.Spend && category == null && named && Duration.between(sms.at, clock()).toDays() <= NEW_PAYEE_DAYS &&
             needs.none { (it as? NeedsItem.NewPayee)?.payee?.let(CategoryRules::payeeKey) == CategoryRules.payeeKey(payee) }
         ) {
             needs += NeedsItem.NewPayee(nextNeedId++, id, payee, out.amountPaise, com.smsledger.ui.model.dayLabel(sms.at.toLocalDate(), today), sms.body)
@@ -1019,9 +1074,16 @@ class LedgerStore(
         return true
     }
 
+    /** Cards raised earlier for a "payee" that was really an account label or opaque handle: they cover nothing real. */
+    private fun dropNamelessCards() {
+        val labels = accountLabels
+        needs.removeAll { (it is NeedsItem.Bulk && !PayeeNames.isNamed(it.payee, labels)) || (it is NeedsItem.NewPayee && !PayeeNames.isNamed(it.payee, labels)) }
+    }
+
     /** Three or more untagged payments to one payee become one "Tag in one go" card (§15.5). */
     private fun refreshBulk() {
-        val untagged = transactions.filter { it.kind == TxKind.Spend && it.categoryId == null && !it.excluded }
+        dropNamelessCards()
+        val untagged = transactions.filter { it.kind == TxKind.Spend && it.categoryId == null && !it.excluded && hasNamedPayee(it) }
             .groupBy { CategoryRules.payeeKey(it.payee) }.filter { it.value.size >= BULK_MIN }
         untagged.forEach { (key, rows) ->
             // The one card covers every payment to this payee, including ones that arrive after it was raised.

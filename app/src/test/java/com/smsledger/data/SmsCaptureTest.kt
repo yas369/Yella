@@ -105,7 +105,7 @@ class SmsCaptureTest {
         s.ingestScan(
             listOf(
                 sms("JD-CUBANK", "A/c XX1234: outflow of 2000.00 noted towards 829341027731"),
-                sms("JD-CUBANK", "A/c XX1234: movement of 75.50 recorded ref 129341027700"),
+                sms("JD-CUBANK", "A/c XX1234: outflow of 75.50 noted towards 129341027700"),
             ),
             newestMillis = 6,
         )
@@ -113,7 +113,54 @@ class SmsCaptureTest {
         assertEquals(2, cards.size)
         s.skip(cards[0])
         s.notATransaction(cards[1])
-        assertEquals(0, store().needs.size)
+        assertEquals(0, store().needs.count { it is NeedsItem.Unreadable })
+    }
+
+    @Test
+    fun `To review shows the newest message first`() {
+        val s = store().setUp()
+        s.ingestScan(
+            listOf(
+                sms("JD-CUBANK", "A/c XX1234: outflow of 100.00 noted towards 829341027731", now.minusDays(5)),
+                sms("JD-CUBANK", "A/c XX1234: outflow of 200.00 noted towards 829341027732", now.minusHours(2)),
+                sms("JD-CUBANK", "A/c XX1234: outflow of 300.00 noted towards 829341027733", now.minusDays(2)),
+            ),
+            newestMillis = 7,
+        )
+        val shown = s.needsNewestFirst.filterIsInstance<NeedsItem.Unreadable>().map { it.at }
+        assertEquals(3, shown.size)
+        assertEquals(shown.sortedDescending(), shown)
+        assertEquals(now.minusHours(2), shown.first())
+    }
+
+    @Test
+    fun `payments with no readable payee are not grouped under the account name`() {
+        val s = store().setUp()
+        val rows = (1..5).map { i ->
+            sms("HDFCBK", "Rs ${100 + i} debited from a/c XX4821 on 0$i-12-26", now.minusMinutes(60L * i))
+        }
+        s.ingestScan(rows, newestMillis = 9)
+        assertTrue(s.needs.none { it is NeedsItem.Bulk })
+        val tx = s.transactions.first()
+        assertEquals(1, s.similarCount(tx))
+    }
+
+    @Test
+    fun `messages older than two months wait in the Older pile and can be skipped together`() {
+        val s = store().setUp()
+        s.ingestScan(
+            listOf(
+                sms("JD-CUBANK", "A/c XX1234: outflow of 100.00 noted towards 829341027731", now.minusDays(120)),
+                sms("JD-CUBANK", "A/c XX1234: outflow of 200.00 noted towards 829341027732", now.minusHours(3)),
+            ),
+            newestMillis = 8,
+        )
+        val cards = s.needs.filterIsInstance<NeedsItem.Unreadable>()
+        assertEquals(1, cards.count { s.isOlderNeed(it) })
+        s.skipOlderNeeds()
+        val left = s.needs.filterIsInstance<NeedsItem.Unreadable>()
+        assertEquals(1, left.size)
+        assertFalse(s.isOlderNeed(left.single()))
     }
 
     @Test

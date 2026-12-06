@@ -56,6 +56,8 @@ data class SettingsState(
     val notificationsAllowed: Boolean = true,
     /** A report from the last unexpected close is waiting to be copied. */
     val hasCrashReport: Boolean = false,
+    /** When the last inbox scan finished, in epoch millis; 0 when none has run. */
+    val lastScanMillis: Long = 0L,
 )
 
 /** Settings (§7): grouped sections of rows under small headers. Rows that open a screen end in a chevron. */
@@ -105,7 +107,7 @@ fun SettingsScreen(
                 row {
                     SwitchSetting(
                         "Read bank SMS",
-                        if (state.automatic) "Automatic: transactions are added from bank SMS on this phone" else "Manual: you add expenses yourself",
+                        if (state.automatic) "Automatic: transactions are added from bank SMS on this phone" + lastReadText(state.lastScanMillis) else "Manual: you add expenses yourself",
                         checked = state.automatic,
                     ) { on -> if (on) onTurnOnCapture() else confirmManual = true }
                 }
@@ -179,6 +181,15 @@ fun SettingsScreen(
             dismissButton = { LedgerButton("Cancel", { confirmDelete = false }, emphasis = Emphasis.Quiet) },
         )
     }
+}
+
+/** " · newest message read 9:50 pm" today, or with the date; empty before the first read. */
+private fun lastReadText(millis: Long): String {
+    if (millis <= 0L) return ""
+    val at = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(millis), java.time.ZoneId.systemDefault())
+    val time = at.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH)).lowercase(java.util.Locale.ENGLISH)
+    val day = if (at.toLocalDate() == java.time.LocalDate.now()) "" else at.format(java.time.format.DateTimeFormatter.ofPattern("d MMM, ", java.util.Locale.ENGLISH))
+    return " · newest message read $day$time"
 }
 
 /** Collects a section's rows so [Group] can put separators between them. */
