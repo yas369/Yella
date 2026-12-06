@@ -1,5 +1,7 @@
 package com.smsledger.ui.settings
 
+import com.smsledger.ui.components.settingGlyph
+import com.smsledger.ui.components.SquareTile
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -225,6 +227,8 @@ private fun Setting(title: String, value: String, danger: Boolean = false, chevr
             .padding(horizontal = Space.L, vertical = Space.M),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        SquareTile(settingGlyph(title))
+        Spacer(Modifier.width(Space.M))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = if (danger) c.over else c.text)
             Text(value, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
@@ -248,6 +252,8 @@ private fun SwitchSetting(title: String, value: String, checked: Boolean, onChan
             .padding(horizontal = Space.L, vertical = Space.M),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        SquareTile(settingGlyph(title))
+        Spacer(Modifier.width(Space.M))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = c.text)
             Text(value, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)

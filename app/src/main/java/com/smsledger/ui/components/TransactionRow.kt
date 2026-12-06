@@ -32,7 +32,7 @@ private const val STACK_FONT_SCALE = 1.5f
 
 /**
  * One ledger row (§6): payee over "account · time" on the left, amount right-aligned on the right.
- * Tap opens edit; no chevrons, avatars or per-row icons. Lent rows are grey *and* say "Lent".
+ * A round tile on the left shows what the money was for. Tap opens edit. Lent rows are grey *and* say "Lent".
  * [showDay] adds the day to the caption for lists that aren't grouped by day.
  */
 @Composable
@@ -72,6 +72,7 @@ fun TransactionRow(tx: Tx, category: Category?, onClick: () -> Unit, modifier: M
         .clickable(onClick = onClick)
         .defaultMinSize(minHeight = Size.Row)
         .padding(horizontal = Space.Gutter, vertical = Space.M)
+    val glyph = txGlyph(tx, category)
     if (stacked) {
         Column(base) {
             payee(Modifier)
@@ -79,6 +80,8 @@ fun TransactionRow(tx: Tx, category: Category?, onClick: () -> Unit, modifier: M
         }
     } else {
         Row(base, verticalAlignment = Alignment.CenterVertically) {
+            RoundTile(glyph)
+            Spacer(Modifier.width(Space.M))
             payee(Modifier.weight(1f))
             Spacer(Modifier.width(Space.M))
             amount(Alignment.End)

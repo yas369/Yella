@@ -1,9 +1,15 @@
 package com.smsledger.ui.settings
 
+import com.smsledger.ui.components.settingGlyph
+import com.smsledger.ui.components.SquareTile
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -156,15 +162,20 @@ internal fun FinanceTools(rows: List<Tx>) {
 @Composable
 internal fun ToolRow(title: String, subtitle: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val c = LedgerTheme.colors
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
             .defaultMinSize(minHeight = Dims.Row)
             .padding(horizontal = Space.L, vertical = Space.M),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) c.text else c.textSecondary)
-        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+        SquareTile(settingGlyph(title))
+        Spacer(Modifier.width(Space.M))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) c.text else c.textSecondary)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+        }
     }
 }
 
