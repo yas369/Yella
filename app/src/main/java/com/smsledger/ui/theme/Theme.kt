@@ -23,10 +23,12 @@ object Space {
     val XXL = 32.dp
 }
 
-/** Corner radii (§5): cards 12dp; buttons, chips and inputs 8dp. Rows have none. */
+/** Corner radii (§5): cards 16dp, the hero card 24dp; buttons, chips and inputs 8dp. Rows have none. */
 object Radius {
-    val Card = RoundedCornerShape(12.dp)
+    val Card = RoundedCornerShape(16.dp)
     val Control = RoundedCornerShape(12.dp)
+    /** The Today hero card (§6). */
+    val Hero = RoundedCornerShape(24.dp)
     /** Sheets and dialogs. */
     val Sheet = RoundedCornerShape(20.dp)
     /** Chips, badges and the add button: fully rounded. */
@@ -40,7 +42,7 @@ object Radius {
 object Size {
     val Touch = 48.dp
     val Row = 56.dp
-    val Bar = 8.dp
+    val Bar = 10.dp
     /** One segment of a segmented control; with the track's padding the control is 48dp tall. */
     val Segment = 40.dp
     /** Separator between rows of a grouped section. */

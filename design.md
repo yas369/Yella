@@ -4,18 +4,23 @@ This file is the visual and UX rulebook for the app. Every UI change must follow
 
 Companion to `logic.md` (what the app does). This file covers how it looks and feels.
 
-**Revised 2026-11-12:** the look moved from the paper-ledger style to an Apple-style (iOS "inset grouped") look, at the owner's request. Behaviour, wording and money formatting did not change.
+**Revised 2026-12-06 (v3):** the flat iOS "inset grouped" look gained depth, a hero, and tiles. Behaviour, wording and money formatting did not change. Rules marked **new** are what changed from v2.
 
 ---
 
 ## 1. Design direction
 
-**Calm, clear and familiar.** The app should feel like a well-made iPhone system app: a light grey page, white rounded sections, large bold titles, one blue accent, and nothing that needs explaining.
+**One question, answered at a glance: "How much can I spend today?"**
 
-Three words to judge every screen by:
-- **Precise:** numbers line up, amounts are exact, nothing is vague.
-- **Quiet:** colour and emphasis only where something needs attention.
-- **Honest:** show the evidence (the real SMS), never hide uncertainty.
+The app has one job, and the first screen answers it before the person has finished looking. Everything else is there to support that number or to stay out of its way.
+
+Four principles to judge every screen by:
+1. **One hero per screen.** One thing is large, and everything else is smaller. If two things compete, one of them is wrong.
+2. **Quiet until it matters.** The page is calm and neutral. Colour appears only when the money is near or over the limit, or when it tells you what a row is.
+3. **Precise.** Numbers line up, amounts are exact, spacing is on the scale. Nothing is "about" right.
+4. **Honest.** Show the evidence (the real SMS) and never hide uncertainty.
+
+The feel: a well-made iPhone system app. A light grey page, white rounded cards, large bold titles, one blue accent. It should look expensive because it is restrained, not because it is decorated.
 
 ---
 
@@ -23,9 +28,9 @@ Three words to judge every screen by:
 
 - **No sample, seed, demo or placeholder data anywhere in the shipped app.** No fake names, merchants, accounts or amounts in any build variant shown to users.
 - Every number and name on screen comes from the user's own SMS or the user's own manual entries.
-- A fresh install with no data must show **empty states** (section 9), not fake content.
+- A fresh install with no data shows **empty states** (section 9), not fake content.
 - Reading and sorting messages runs off the main thread. The UI only displays results and asks for decisions.
-- Previews and screenshots for development must use clearly synthetic data that lives **only** in preview/test code, never in the app's runtime data.
+- Previews and screenshots for development use clearly synthetic data that lives **only** in preview/test code, never in the app's runtime data.
 
 ---
 
@@ -41,8 +46,9 @@ Three words to judge every screen by:
 
 | Role | Size | Weight | Use |
 |---|---|---|---|
-| Hero number | 48 | Bold | "₹160 left today" amount, one per screen max |
-| Large title | 34 | Bold | The title at the top of a tab: Today, History, Settings |
+| Display number (**new**) | 64 | Bold | The Today hero amount only. One per app. |
+| Hero number | 48 | Bold | Number pad and edit-sheet amounts |
+| Large title | 34 | Bold | The title at the top of a tab: Today, Insights, History, Settings |
 | Title | 22 | Bold | Sub-screen titles, sheet and onboarding titles, card amounts |
 | Headline | 17 | SemiBold | Row titles that need weight, filled-button labels |
 | Body | 17 | Regular | Row primary text, amounts in rows |
@@ -50,6 +56,8 @@ Three words to judge every screen by:
 | Footnote | 13 | Regular | Row captions, section headers (in capitals) |
 | Caption | 12 | Regular | SMS excerpts |
 | Tab label | 11 | Medium | Bottom bar labels |
+
+Large sizes are set slightly tight (negative tracking) so big numbers feel solid.
 
 **Money formatting**
 - Always **tabular (fixed-width) numerals** for any amount, so columns align.
@@ -86,12 +94,28 @@ Three words to judge every screen by:
 
 Light-theme text colours are the darker "accessible" variants so they stay above 4.5:1.
 
+### Category and settings tiles (**new**)
+Tiles use the iOS system hues. They tell you what a row is, never how you should feel about it.
+
+| Hue | Hex | Used for |
+|---|---|---|
+| Orange | #FF9500 | Food, daily limit, budget |
+| Green | #34C759 | Groceries, owed, exports |
+| Blue | #007AFF | Travel, accounts, transfers |
+| Pink | #FF2D55 | Shopping |
+| Red | #FF3B30 | Health, notifications, delete |
+| Purple | #AF52DE | Fun, widget |
+| Teal | #30B0C7 | Bills, balances |
+| Indigo | #5856D6 | Rent, EMI, categories |
+| Grey | #8E8E93 | Anything uncategorised, lent, not counted |
+
 ### Colour rules
-- **Colour means state, never decoration.** If something is coloured, the user should be able to say why.
+- **Colour means state or kind, never decoration.** If something is coloured, the user should be able to say why.
 - **Accent** is used for the primary action on a screen, tappable text, and the selected tab.
 - The **hero number** is `text` normally, `near` at 80%+, `over` past the limit.
+- **The hero card wash (new):** the top of the hero card carries a soft wash of the state colour (accent when fine, `near` near the limit, `over` past it) at 16% fading to `surface`. This is the only gradient in the app.
 - **Lent** rows: text and amount in `lent` grey, plus a small "Lent" label. Never rely on colour alone.
-- No gradients, glows, coloured shadows or tinted section backgrounds.
+- No glows, coloured shadows, glassmorphism or tinted section backgrounds elsewhere.
 
 ---
 
@@ -100,9 +124,9 @@ Light-theme text colours are the darker "accessible" variants so they stay above
 - **Spacing scale (dp):** 4, 8, 12, 16, 24, 32. No other values.
 - **Screen side margin:** 16dp. Content inside a section is inset a further 16dp.
 - **List row height:** 56dp minimum (single line + caption).
-- **Corner radius:** sections and cards 12dp; buttons and text fields 12dp; sheets and dialogs 20dp; segmented control 12dp with an 8dp selected segment; chips, badges and the add button fully rounded.
+- **Corner radius (changed):** sections and cards **16dp** (was 12); the hero card **24dp**; buttons and text fields 12dp; sheets and dialogs 20dp; segmented control 12dp with an 8dp selected segment; chips, badges and the add button fully rounded.
 - **Separators:** 0.5dp hairline in `divider`, inset 16dp on the leading side, never under the last row of a section.
-- **Elevation:** none. Sections separate from the page by `surface` against `bg`, never by drop shadows.
+- **Elevation:** none. Cards separate from the page by `surface` against `bg`, never by drop shadows.
 - **Touch targets:** 48dp minimum.
 
 ---
@@ -110,14 +134,27 @@ Light-theme text colours are the darker "accessible" variants so they stay above
 ## 6. Components
 
 ### Grouped sections (the default container)
-- Every list (home recent, history days, owed to you, settings, accounts) is an **inset grouped section**: a `surface` block inset 16dp from the screen edges with 12dp outer corners, rows separated by hairlines.
+- Every list (home recent, history days, owed to you, settings, accounts) is an **inset grouped section**: a `surface` block inset 16dp from the screen edges with 16dp outer corners, rows separated by hairlines.
 - A section may have a **header**: Footnote, capitals, `text-secondary`, aligned with the section's content.
-- Row layout: left = title (Body) with caption below (Footnote); right = amount (Body, tabular, right-aligned), a switch, or a chevron.
+- Row layout: tile (left) · title (Body) with caption below (Footnote) · amount (Body, tabular, right-aligned), a switch, or a chevron (right).
 - Rows that open another screen end in a small grey **chevron**. Rows that toggle something end in a **switch**; the whole row toggles.
 - Tap a transaction row to open edit. No chevron on transaction rows.
 
+### Hero card (**new**)
+The Today screen's answer. A 24dp card with the state wash (section 4):
+1. The amount in **Display** size, `text` / `near` / `over` by state, with the phrase "left today" or "over limit" beside it. On first open the number **counts up** from zero (600ms) so the answer arrives rather than appears. It never animates again for the same value.
+2. "₹Y of ₹Z spent" in Subhead, `text-secondary`.
+3. The limit bar.
+4. When over, one line naming the biggest payment.
+
+### Tiles (**new**)
+- **Round tile (ledger rows):** 40dp circle, the row's hue at 14% opacity, the glyph in the full hue. Shows the category: Food, Groceries, Travel, Shopping, Health, Fun, Bills, Rent, EMI. Income = green down arrow, transfer = blue swap, lent / not counted = grey receipt, uncategorised = grey payment glyph. A category the user made themselves gets the neutral category glyph.
+- **Square tile (Settings rows):** 30dp rounded square, solid hue, white glyph, as in iOS Settings.
+- Tiles are decorative: no content description, the row text says everything.
+- Glyphs are Material Symbols Outlined. Apple's SF Symbols are not shipped.
+
 ### Decision cards
-- Items that need a user decision (To review) are separate `surface` cards, 12dp radius, no border.
+- Items that need a user decision (To review) are separate `surface` cards, 16dp radius, no border. One card at a time, newest first.
 - Every decision card shows:
   1. What kind of decision (Footnote, `text-secondary`), e.g. "Which account?"
   2. The transaction: amount + payee + time
@@ -130,7 +167,7 @@ Light-theme text colours are the darker "accessible" variants so they stay above
 - **Text button:** plain `accent` label.
 - **Dismissive** ("Neither is mine", "Not a transaction", "Skip"): plain label in `text-secondary`.
 - Stacked full-width buttons are only used when the options are equal choices (e.g. picking between two accounts); otherwise side by side.
-- The one floating **add button** on Home is a round `accent` circle with a "+".
+- The one **add button** is a round `accent` "+" in the Today header.
 
 ### Segmented control
 - For one-of-a-few choices (Spent | Received, Mine | Not mine, System | Light | Dark): a `fill` track with the selected segment in `raised` and SemiBold text. 48dp tall overall.
@@ -147,35 +184,45 @@ Light-theme text colours are the darker "accessible" variants so they stay above
 - A `fill` block with 12dp radius and no border; the cursor is `accent`.
 
 ### Progress (limit)
-- 8dp bar with rounded ends, full width, `fill` track, fill in `text` / `near` / `over` by state.
+- **10dp** bar (was 8) with fully rounded ends, full width, `fill` track, fill in `text` / `near` / `over` by state. On the hero card the fill is `accent` while the state is fine.
 - No circular rings or gauges.
+
+### Bottom bar
+- Four tabs: Today, Insights, History, Settings. `surface` with a hairline on top. Selected = filled glyph in `accent`; no pill indicator.
+- Switching tabs gives a light haptic tick (**new**). Haptics are used only for tab changes and confirming a decision, never on every tap.
 
 ### Icons
 - Material Symbols Outlined, 20dp in rows, 24dp in the bottom bar. The back button is a thin left chevron in `accent`.
-- Icons only where they carry meaning. No decorative icons.
 
 ### Motion
 - 150–200ms, standard easing. No bounce, spring or playful animations.
+- The one exception is the hero count-up (600ms, standard easing), once per launch.
 - Resolved To-review cards slide out; the count updates.
 - Undo is offered via a snackbar for 5 seconds after any decision or edit.
+- Respect the system "remove animations" setting: no count-up, no slides.
 
 ---
 
 ## 7. Screens
 
-### Home
+### Today
 Order, top to bottom:
-1. **Date and title:** the date in small capitals, then the large title "Today".
-2. **Hero section:** "₹X left today", below it "₹Y of ₹Z spent", then the limit bar. Over limit: "₹X over limit" in `over`.
-3. **Summary section:** "₹N spent in October" (opens History), then "To review" with a count badge when N > 0, then "Automatic capture is off · Turn on" when it applies.
-4. **Recent:** a section of the last ~10 rows, ending in a "See all" row in `accent`.
+1. **Date and title:** the date in small capitals, then the large title "Today", with the round add button on the right.
+2. **Hero card:** section 6.
+3. **Last 7 days:** a strip of seven bars, tappable, opens Insights.
+4. **Summary section:** "₹N spent in [month]" (opens History), then "To review" with a count badge when N > 0, then "Finish setting up" when it applies.
+5. **Recent:** a section of the last ~10 rows, ending in a "See all" row in `accent`.
 
-No other widgets on home.
+No other widgets on Today.
+
+### Insights
+- Large title, a month switcher, a 7-day chart with amounts, spend by category, spend by account. Tapping a bar opens History for that day.
+- Category and account rows carry the same tiles as the ledger.
 
 ### To review
-- Title: "To review" with the count.
-- A vertical list of decision cards (section 6).
-- Similar items are grouped with a bulk action, e.g. "6 payments to SWIGGY · Tag all as Food".
+- Title: "To review", with "N left · newest first".
+- One decision card at a time (section 6). Messages older than 60 days sit in an "Older" card with "Skip all older".
+- Similar items are grouped with a bulk action, e.g. "6 payments to SWIGGY · Tag all as Food". Messages with no readable payee are never grouped.
 - Empty: "Nothing to review." and nothing else.
 
 ### History
@@ -204,10 +251,10 @@ No other widgets on home.
 - Defaults: today's date, spent. Save is one primary button.
 
 ### Settings
-- Large title, then sections: Spending (daily limit, categories with Daily / Not daily, owed to you), SMS capture (read bank SMS switch, accounts, learned messages), Notifications (two switches), Appearance (theme, widget), Your data (storage note, privacy policy, last crash report when there is one, delete all data).
+- Large title, then sections, each row with a square tile: Spending (daily limit, categories, owed to you), SMS capture (read bank SMS, accounts, learned messages), Reports and budget, Backup and security, Notifications, Appearance (theme, widget), Your data (storage note, privacy policy, last crash report when there is one, delete all data).
 
 ### Widget
-- `surface` background with 24dp corners, the amount in Bold, an 8dp bar, and a round `accent` "+" button in the taller size. Fixed palette, never the wallpaper's.
+- `surface` background with 24dp corners, the amount in Bold, a 10dp bar, and a round `accent` "+" button in the taller size. Fixed palette, never the wallpaper's.
 
 ---
 
@@ -229,23 +276,23 @@ Every list has an empty state: one line of `text-secondary`, no illustration.
 
 | Screen | Empty text |
 |---|---|
-| Home recent | "No transactions yet. They'll appear here as bank SMS arrive." |
-| Home (manual mode) | "No transactions yet. Tap + to add one." |
+| Today recent | "No transactions yet. They'll appear here as bank SMS arrive." |
+| Today (manual mode) | "No transactions yet. Tap + to add one." |
 | To review | "Nothing to review." |
 | History search | "No transactions match." |
 | Owed to you | "Nobody owes you anything." |
 
-- SMS permission denied: a single row on home, "Automatic capture is off · Turn on", tapping to the permission explanation screen.
-- Notifications denied: a caption on the switch rows in Settings only; never nag on home.
+- SMS permission denied: a single row on Today, "Automatic capture is off · Turn on", tapping to the permission explanation screen.
+- Notifications denied: a caption on the switch rows in Settings only; never nag on Today.
 
 ---
 
 ## 10. Accessibility
 
-- Text contrast at least 4.5:1 against its background in both themes.
-- The UI must work at 200% system font size without clipping amounts (amounts wrap below the payee if needed).
-- Never use colour as the only signal (lent has a label, over-limit has the word "over").
-- Every icon-only button has a content description. Switch rows and segmented controls announce their state.
+- Text contrast at least 4.5:1 against its background in both themes. Tile glyphs are decorative and exempt, because the row text carries the meaning.
+- The UI must work at 200% system font size without clipping amounts (amounts wrap below the payee if needed; the hero phrase wraps below the number).
+- Never use colour as the only signal (lent has a label, over-limit has the word "over", tiles are never the only sign of a category because the caption says it).
+- Every icon-only button has a content description. Switch rows and segmented controls announce their state. The hero card is read as one sentence: "₹160 left today. ₹340 of ₹500 spent."
 
 ---
 
@@ -253,12 +300,14 @@ Every list has an empty state: one line of `text-secondary`, no illustration.
 
 - Sample, seed or demo data in the shipped app
 - Material You dynamic colour
-- Shipping Apple's SF fonts, icons or other Apple assets
-- Drop shadows, gradients, glows, glassmorphism
+- Shipping Apple's SF fonts, SF Symbols or other Apple assets
+- Drop shadows, glows or glassmorphism; gradients anywhere except the hero card wash
 - Full-width rows on the bare page background (rows always sit in a section)
 - Horizontally scrolling chip rows that hide options
 - More than one primary (filled accent) button per card or screen
 - Circular progress rings for the limit
+- Two heroes on one screen
 - Decorative illustrations, emoji, celebratory animations
+- Haptics on every tap
 - Amounts without tabular numerals, or formatted as "Rs" / "1299.0"
 - A decision card without the SMS excerpt that triggered it

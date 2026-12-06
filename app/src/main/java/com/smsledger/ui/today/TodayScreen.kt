@@ -45,6 +45,7 @@ import com.smsledger.ui.components.SectionHeader
 import com.smsledger.ui.components.TransactionRow
 import com.smsledger.ui.components.WeekStrip
 import com.smsledger.ui.components.grouped
+import com.smsledger.ui.components.heroCard
 import com.smsledger.ui.model.Category
 import com.smsledger.ui.model.Tx
 import com.smsledger.ui.theme.LargeTitleStyle
@@ -125,14 +126,14 @@ fun TodayScreen(
             }
         }
         item(key = "hero") {
-            GroupedSection {
-                LimitHero(state.status, state.spentPaise, state.limitPaise, Modifier.padding(Space.L))
+            Column(Modifier.heroCard(state.status.level)) {
+                LimitHero(state.status, state.spentPaise, state.limitPaise, Modifier.padding(Space.XL))
                 state.overExplanation?.let {
                     Text(
                         it,
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.textSecondary,
-                        modifier = Modifier.padding(start = Space.L, end = Space.L, bottom = Space.L),
+                        modifier = Modifier.padding(start = Space.XL, end = Space.XL, bottom = Space.XL),
                     )
                 }
             }
