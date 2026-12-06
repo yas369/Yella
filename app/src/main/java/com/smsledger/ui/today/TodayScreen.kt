@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import com.smsledger.core.ledger.DaySpend
 import com.smsledger.core.limit.LimitStatus
 import com.smsledger.core.money.formatRupeesWhole
 import com.smsledger.ui.components.Chevron
@@ -36,6 +38,7 @@ import com.smsledger.ui.components.LimitHero
 import com.smsledger.ui.components.RowDivider
 import com.smsledger.ui.components.SectionHeader
 import com.smsledger.ui.components.TransactionRow
+import com.smsledger.ui.components.WeekStrip
 import com.smsledger.ui.components.grouped
 import com.smsledger.ui.model.Category
 import com.smsledger.ui.model.Tx
@@ -61,6 +64,10 @@ data class TodayState(
     val monthSpentPaise: Long,
     /** Manual mode or SMS access revoked: Home shows one "Turn on" row (design.md §9). */
     val captureOff: Boolean = false,
+    /** The last 7 days, oldest first, for the small week strip. */
+    val week: List<DaySpend> = emptyList(),
+    /** "Biggest today: ₹1,970 · UPI payment", shown only when over the limit. */
+    val overExplanation: String? = null,
 )
 
 /**
@@ -77,6 +84,7 @@ fun TodayScreen(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onTurnOnCapture: () -> Unit = {},
+    onOpenInsights: () -> Unit = {},
 ) {
     val today = LocalDate.now()
     val c = LedgerTheme.colors
@@ -94,7 +102,33 @@ fun TodayScreen(
             }
         }
         item(key = "hero") {
-            GroupedSection { LimitHero(state.status, state.spentPaise, state.limitPaise, Modifier.padding(Space.L)) }
+            GroupedSection {
+                LimitHero(state.status, state.spentPaise, state.limitPaise, Modifier.padding(Space.L))
+                state.overExplanation?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.textSecondary,
+                        modifier = Modifier.padding(start = Space.L, end = Space.L, bottom = Space.L),
+                    )
+                }
+            }
+        }
+        if (state.week.isNotEmpty()) {
+            item(key = "week") {
+                GroupedSection(Modifier.padding(top = Space.L)) {
+                    Column(
+                        Modifier.fillMaxWidth().clickable(onClick = onOpenInsights).padding(Space.L),
+                        verticalArrangement = Arrangement.spacedBy(Space.S),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Last 7 days", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Chevron()
+                        }
+                        WeekStrip(state.week, state.limitPaise)
+                    }
+                }
+            }
         }
         item(key = "summary") {
             GroupedSection(Modifier.padding(top = Space.L)) {

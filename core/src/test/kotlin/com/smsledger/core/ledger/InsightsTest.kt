@@ -108,4 +108,18 @@ class InsightsTest {
         assertEquals(listOf("HDFC ••4821"), snap.accounts.map { it.account })
         assertEquals(12_000L, snap.month.spentPaise)
     }
+
+    @Test
+    fun `a past month is totalled for that month and averaged over all its days`() {
+        val entries = listOf(
+            row(90_000, LocalDate.of(2026, 9, 12)),
+            row(30_000, LocalDate.of(2026, 9, 30)),
+            row(5_000),
+        )
+        val snap = Insights.snapshot(entries, today, 7, notDaily, month = YearMonth.of(2026, 9))
+        assertEquals(120_000L, snap.month.spentPaise)
+        assertEquals(4_000L, snap.month.dailyAveragePaise) // 120,000 over 30 days
+        assertEquals(LocalDate.of(2026, 9, 30), snap.days.last().date)
+        assertEquals(30_000L, snap.days.last().spentPaise)
+    }
 }

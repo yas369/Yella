@@ -378,7 +378,16 @@ class LedgerStore(
     val owedPaise: Long get() = lentBook.totalOutstanding
 
     /** Totals for the Insights tab: the last [days] days, this month by category and account, and the month summary. */
-    fun insights(days: Int = 7): InsightsSnapshot = Insights.snapshot(entries, today, days, notDaily, MANUAL)
+    fun insights(days: Int = 7, month: YearMonth = YearMonth.from(today)): InsightsSnapshot =
+        Insights.snapshot(entries, today, days, notDaily, MANUAL, month)
+
+    /** The last 7 days as the daily limit counts them, for Home's week strip. */
+    fun lastWeek(): List<com.smsledger.core.ledger.DaySpend> = Insights.lastDays(entries, today, 7, notDaily)
+
+    /** The biggest payment that counts toward today's limit, for "Over by ₹X, mostly …". */
+    fun biggestCountedToday(): Tx? = transactions
+        .filter { it.date == today && LedgerMath.countsTowardDailyLimit(it.toEntry(), notDaily) }
+        .maxByOrNull { it.amountPaise }
 
     val debtors: List<Debtor> get() = lentBook.owing.map { it.toDebtor() }
 

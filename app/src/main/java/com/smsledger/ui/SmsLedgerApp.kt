@@ -108,6 +108,8 @@ fun SmsLedgerApp(store: LedgerStore) {
     }
 
     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
+    // A day tapped on the Insights chart: History opens showing just that day.
+    var historyDay by remember { mutableStateOf<java.time.LocalDate?>(null) }
     var overlay by rememberSaveable { mutableStateOf(Overlay.None) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -191,9 +193,9 @@ fun SmsLedgerApp(store: LedgerStore) {
             },
         ) { padding ->
             when (tab) {
-                Tab.Today -> TodayRoute(store, sheets, todayList, padding, onOpen = { overlay = it }, onHistory = { tab = Tab.History })
-                Tab.Insights -> InsightsRoute(store, padding)
-                Tab.History -> HistoryRoute(store, sheets, padding)
+                Tab.Today -> TodayRoute(store, sheets, todayList, padding, onOpen = { overlay = it }, onHistory = { tab = Tab.History }, onInsights = { tab = Tab.Insights })
+                Tab.Insights -> InsightsRoute(store, padding, onDayClick = { day -> historyDay = day; tab = Tab.History })
+                Tab.History -> HistoryRoute(store, sheets, padding, focusDay = historyDay, onFocusConsumed = { historyDay = null })
                 Tab.Settings -> SettingsRoute(store, notifier, sheets, padding, onOpen = { overlay = it })
             }
         }

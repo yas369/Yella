@@ -15,6 +15,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.smsledger.core.limit.LimitLevel
 import com.smsledger.core.limit.limitStatus
 import com.smsledger.core.money.formatRupees
 import com.smsledger.BuildConfig
@@ -42,7 +43,13 @@ import com.smsledger.ui.sheets.EditSheet
 import com.smsledger.ui.sheets.LimitSheet
 import com.smsledger.ui.today.TodayScreen
 import com.smsledger.ui.today.TodayState
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.smsledger.ui.components.rowTitle
 import java.util.Locale
 
 /** Which sheet is open. Sheets float over every route, so their state lives above them. */
@@ -62,22 +69,33 @@ internal fun TodayRoute(
     padding: PaddingValues,
     onOpen: (Overlay) -> Unit,
     onHistory: () -> Unit,
+    onInsights: () -> Unit = {},
 ) {
     val spent = store.spentTodayPaise
+    val status = limitStatus(spent, store.limitPaise)
+    // Over the limit: say what did it, so the red number is never a mystery.
+    val explain = if (status.level == LimitLevel.Over) {
+        store.biggestCountedToday()?.let { "Biggest today: ${formatRupees(it.amountPaise)} · ${rowTitle(it)}" }
+    } else {
+        null
+    }
     TodayScreen(
         state = TodayState(
-            status = limitStatus(spent, store.limitPaise),
+            status = status,
             spentPaise = spent,
             limitPaise = store.limitPaise,
             recent = store.transactions,
             needsCount = store.needs.size,
             monthSpentPaise = store.monthSpentPaise,
+            week = store.lastWeek(),
+            overExplanation = explain,
             // Only the sms build can turn capture on, so only it offers the row.
             captureOff = BuildConfig.SMS_CAPTURE && (!store.automatic || !SmsAccess.granted(LocalContext.current)),
         ),
         categoryOf = store::category,
         onOpenNeeds = { onOpen(Overlay.Needs) },
         onOpenHistory = onHistory,
+        onOpenInsights = onInsights,
         onTxClick = { sheets.editingTxId = it.id },
         listState = listState,
         contentPadding = padding,
@@ -86,8 +104,14 @@ internal fun TodayRoute(
 }
 
 @Composable
-internal fun HistoryRoute(store: LedgerStore, sheets: SheetState, padding: PaddingValues) {
-    HistoryScreen(store.transactions, store.categories, onTxClick = { sheets.editingTxId = it.id }, contentPadding = padding)
+internal fun HistoryRoute(store: LedgerStore, sheets: SheetState, padding: PaddingValues, focusDay: LocalDate? = null, onFocusConsumed: () -> Unit = {}) {
+    HistoryScreen(
+        store.transactions, store.categories,
+        onTxClick = { sheets.editingTxId = it.id },
+        contentPadding = padding,
+        focusDay = focusDay,
+        onFocusConsumed = onFocusConsumed,
+    )
 }
 
 @Composable
@@ -238,13 +262,28 @@ private fun requestPinWidget(context: Context): Boolean {
     return manager.requestPinAppWidget(ComponentName(context, LedgerWidgetReceiver::class.java), null, null)
 }
 
+/** How many months back the month switcher goes. */
+private const val INSIGHTS_MONTHS_BACK = 12
+
 @Composable
-internal fun InsightsRoute(store: LedgerStore, padding: PaddingValues) {
+internal fun InsightsRoute(store: LedgerStore, padding: PaddingValues, onDayClick: (LocalDate) -> Unit) {
+    var back by rememberSaveable { mutableIntStateOf(0) }
+    val month = YearMonth.from(store.today).minusMonths(back.toLong())
     // Recomputed whenever the ledger changes: reading store state inside the call subscribes to it.
     val state = InsightsState(
-        snapshot = store.insights(),
+        snapshot = store.insights(month = month),
         limitPaise = store.limitPaise,
-        monthName = store.today.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH),
+        monthName = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)),
+        weekTitle = if (back == 0) "Last 7 days" else "Last week of ${month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}",
+        canGoBack = back < INSIGHTS_MONTHS_BACK,
+        canGoForward = back > 0,
     )
-    InsightsScreen(state, categoryName = { id -> store.category(id)?.name ?: "Uncategorised" }, contentPadding = padding)
+    InsightsScreen(
+        state,
+        categoryName = { id -> store.category(id)?.name ?: "Uncategorised" },
+        contentPadding = padding,
+        onPreviousMonth = { if (back < INSIGHTS_MONTHS_BACK) back++ },
+        onNextMonth = { if (back > 0) back-- },
+        onDayClick = onDayClick,
+    )
 }

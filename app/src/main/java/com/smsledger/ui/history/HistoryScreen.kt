@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -85,6 +86,9 @@ fun HistoryScreen(
     categories: List<Category>,
     onTxClick: (Tx) -> Unit,
     contentPadding: PaddingValues,
+    /** Jump here with only this day showing (a tapped Insights bar); [onFocusConsumed] is called once it is applied. */
+    focusDay: LocalDate? = null,
+    onFocusConsumed: () -> Unit = {},
 ) {
     val c = LedgerTheme.colors
     var query by rememberSaveable { mutableStateOf("") }
@@ -94,6 +98,13 @@ fun HistoryScreen(
     var range by rememberSaveable { mutableStateOf<Pair<Long, Long>?>(null) }
     var pickingDates by rememberSaveable { mutableStateOf(false) }
     val categoryOf = { id: String? -> categories.firstOrNull { it.id == id } }
+    LaunchedEffect(focusDay) {
+        if (focusDay != null) {
+            query = ""; account = null; categoryName = null; typeName = null
+            range = focusDay.toEpochDay() * DAY_MS to focusDay.toEpochDay() * DAY_MS
+            onFocusConsumed()
+        }
+    }
 
     val filtered = transactions.filter { tx ->
         val day = tx.date.toEpochDay() * DAY_MS

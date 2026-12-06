@@ -58,8 +58,8 @@ object Insights {
             .map { (account, rows) -> AccountSpend(account, rows.sumOf { it.amountPaise }) }
             .sortedWith(compareByDescending<AccountSpend> { it.spentPaise }.thenBy { it.account })
 
-    fun monthSummary(entries: List<LedgerEntry>, today: LocalDate): MonthSummary {
-        val month = YearMonth.from(today)
+    /** [month] defaults to the month of [today]. A past month averages over all its days; this month over the days so far. */
+    fun monthSummary(entries: List<LedgerEntry>, today: LocalDate, month: YearMonth = YearMonth.from(today)): MonthSummary {
         val spent = LedgerMath.spentInMonth(entries, month)
         val received = entries
             .filter { !it.excluded && it.kind == EntryKind.Credit && YearMonth.from(it.date) == month }
@@ -67,24 +67,32 @@ object Insights {
         return MonthSummary(
             spentPaise = spent,
             receivedPaise = received,
-            dailyAveragePaise = spent / today.dayOfMonth,
+            dailyAveragePaise = spent / daysCounted(month, today),
             lastMonthSpentPaise = LedgerMath.spentInMonth(entries, month.minusMonths(1)),
         )
     }
 
+    private fun daysCounted(month: YearMonth, today: LocalDate): Int =
+        if (month == YearMonth.from(today)) today.dayOfMonth else month.lengthOfMonth()
+
+    /**
+     * Everything for [month] (default: this month). The day chart ends today for this month and on
+     * the last day of the month for a past one.
+     */
     fun snapshot(
         entries: List<LedgerEntry>,
         today: LocalDate,
         days: Int,
         notDailyCategories: Set<String>,
         unknownAccountLabel: String = "Manual",
+        month: YearMonth = YearMonth.from(today),
     ): InsightsSnapshot {
-        val month = YearMonth.from(today)
+        val endDay = if (month == YearMonth.from(today)) today else month.atEndOfMonth()
         return InsightsSnapshot(
-            days = lastDays(entries, today, days, notDailyCategories),
+            days = lastDays(entries, endDay, days, notDailyCategories),
             categories = byCategory(entries, month),
             accounts = byAccount(entries, month, unknownAccountLabel),
-            month = monthSummary(entries, today),
+            month = monthSummary(entries, today, month),
         )
     }
 }
