@@ -2,6 +2,8 @@ package com.smsledger.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -129,6 +131,7 @@ fun SmsLedgerApp(store: LedgerStore) {
     var historyDay by remember { mutableStateOf<java.time.LocalDate?>(null) }
     var overlay by rememberSaveable { mutableStateOf(Overlay.None) }
     val haze = remember { HazeState() }
+    val animationsOn = com.smsledger.ui.components.rememberAnimationsOn()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val notifier = remember { Notifier(snackbar, scope) }
@@ -164,6 +167,7 @@ fun SmsLedgerApp(store: LedgerStore) {
     AnimatedContent(
         targetState = overlay,
         transitionSpec = {
+            if (!animationsOn) return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None
             // iOS push: the new screen slides in over the old one, which drifts back a third as far.
             val forward = targetState != Overlay.None
             val spec = tween<androidx.compose.ui.unit.IntOffset>(PUSH_MS, easing = FastOutSlowInEasing)
@@ -211,6 +215,7 @@ fun SmsLedgerApp(store: LedgerStore) {
                         AnimatedContent(
                             targetState = tab,
                             transitionSpec = {
+                                if (!animationsOn) return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None
                                 (fadeIn(tween(TAB_MS, delayMillis = 40)) + slideInVertically(tween(TAB_MS, easing = FastOutSlowInEasing)) { it / 40 }) togetherWith
                                     fadeOut(tween(TAB_MS / 2))
                             },

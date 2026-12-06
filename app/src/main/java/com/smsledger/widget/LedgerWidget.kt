@@ -111,7 +111,7 @@ private fun WidgetContent(snapshot: WidgetSnapshot) {
         Spacer(GlanceModifier.height(8.dp))
         LinearProgressIndicator(
             progress = snapshot.fraction,
-            modifier = GlanceModifier.fillMaxWidth().height(8.dp),
+            modifier = GlanceModifier.fillMaxWidth().height(10.dp),
             color = levelColor,
             backgroundColor = DividerColor,
         )
