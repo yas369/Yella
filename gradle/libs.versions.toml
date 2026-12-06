@@ -9,6 +9,8 @@ glance = "1.2.0"
 splashscreen = "1.2.0"
 junit = "4.13.2"
 room = "2.8.5"
+# Real backdrop blur for the glass surfaces (design.md section 6). Last stable v1 release.
+haze = "1.7.2"
 ksp = "2.3.12"
 
 [libraries]
@@ -22,6 +24,7 @@ compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
 glance-appwidget = { module = "androidx.glance:glance-appwidget", version.ref = "glance" }
 glance-material3 = { module = "androidx.glance:glance-material3", version.ref = "glance" }
+haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 junit = { module = "junit:junit", version.ref = "junit" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }

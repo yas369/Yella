@@ -7,9 +7,21 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import com.smsledger.ui.theme.LedgerMotion
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.RectangleShape
+import com.smsledger.ui.components.LocalHazeState
+import com.smsledger.ui.components.QuickActionDock
+import com.smsledger.ui.components.glass
+import com.smsledger.ui.theme.Space
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -81,6 +93,11 @@ enum class Overlay { None, Needs, Owed, Capture, Accounts, Templates, Categories
 /** How long Undo stays on screen after a decision or edit (design.md §6). */
 private const val UNDO_MS = 5_000L
 
+/** Screen push, tab switch (design.md section 6) and the space a list keeps clear of the quick-action dock. */
+private const val PUSH_MS = 320
+private const val TAB_MS = 220
+private val DOCK_ROOM = 72.dp
+
 /** Shows a message with an optional Undo for 5 seconds; one snackbar at a time. */
 class Notifier(private val host: SnackbarHostState, private val scope: CoroutineScope) {
     private var timer: Job? = null
@@ -111,6 +128,7 @@ fun SmsLedgerApp(store: LedgerStore) {
     // A day tapped on the Insights chart: History opens showing just that day.
     var historyDay by remember { mutableStateOf<java.time.LocalDate?>(null) }
     var overlay by rememberSaveable { mutableStateOf(Overlay.None) }
+    val haze = remember { HazeState() }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val notifier = remember { Notifier(snackbar, scope) }
@@ -146,9 +164,13 @@ fun SmsLedgerApp(store: LedgerStore) {
     AnimatedContent(
         targetState = overlay,
         transitionSpec = {
+            // iOS push: the new screen slides in over the old one, which drifts back a third as far.
             val forward = targetState != Overlay.None
-            (slideInHorizontally(tween(LedgerMotion.DEFAULT, easing = FastOutSlowInEasing)) { if (forward) it / 4 else -it / 4 } +
-                fadeIn(tween(LedgerMotion.DEFAULT))) togetherWith fadeOut(tween(LedgerMotion.FAST))
+            val spec = tween<androidx.compose.ui.unit.IntOffset>(PUSH_MS, easing = FastOutSlowInEasing)
+            (slideInHorizontally(spec) { if (forward) it else -it / 3 } togetherWith
+                slideOutHorizontally(spec) { if (forward) -it / 3 else it }).apply {
+                targetContentZIndex = if (forward) 1f else 0f
+            }
         },
         label = "overlay",
     ) { shown -> when (shown) {
@@ -173,18 +195,45 @@ fun SmsLedgerApp(store: LedgerStore) {
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
-        Overlay.None -> Scaffold(
-            containerColor = LedgerTheme.colors.bg,
-            // Screens own their top insets.
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = { LedgerNavBar(tab) { tab = it } },
-        ) { padding ->
-            when (tab) {
-                Tab.Today -> TodayRoute(store, sheets, todayList, padding, onOpen = { overlay = it }, onHistory = { tab = Tab.History }, onInsights = { tab = Tab.Insights }, onAdd = { sheets.adding = true })
-                Tab.Insights -> InsightsRoute(store, padding, onDayClick = { day -> historyDay = day; tab = Tab.History })
-                Tab.History -> HistoryRoute(store, sheets, padding, focusDay = historyDay, onFocusConsumed = { historyDay = null })
-                Tab.Settings -> SettingsRoute(store, notifier, sheets, padding, onOpen = { overlay = it })
+        Overlay.None -> CompositionLocalProvider(LocalHazeState provides haze) {
+            Scaffold(
+                containerColor = LedgerTheme.colors.bg,
+                // Screens own their top insets.
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                snackbarHost = { SnackbarHost(snackbar) },
+                bottomBar = { LedgerNavBar(tab) { tab = it } },
+            ) { padding ->
+                // Today leaves room under its list for the floating quick actions.
+                val todayPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + DOCK_ROOM)
+                Box(Modifier.fillMaxSize()) {
+                    // Everything on screen is the blur source for the glass tab bar and dock.
+                    Box(Modifier.fillMaxSize().hazeSource(haze)) {
+                        AnimatedContent(
+                            targetState = tab,
+                            transitionSpec = {
+                                (fadeIn(tween(TAB_MS, delayMillis = 40)) + slideInVertically(tween(TAB_MS, easing = FastOutSlowInEasing)) { it / 40 }) togetherWith
+                                    fadeOut(tween(TAB_MS / 2))
+                            },
+                            label = "tab",
+                        ) { shown ->
+                            when (shown) {
+                                Tab.Today -> TodayRoute(store, sheets, todayList, todayPadding, onOpen = { overlay = it }, onHistory = { tab = Tab.History }, onInsights = { tab = Tab.Insights }, onAdd = { sheets.adding = true })
+                                Tab.Insights -> InsightsRoute(store, padding, onDayClick = { day -> historyDay = day; tab = Tab.History })
+                                Tab.History -> HistoryRoute(store, sheets, padding, focusDay = historyDay, onFocusConsumed = { historyDay = null })
+                                Tab.Settings -> SettingsRoute(store, notifier, sheets, padding, onOpen = { overlay = it })
+                            }
+                        }
+                    }
+                    if (tab == Tab.Today) {
+                        QuickActionDock(
+                            reviewCount = store.needs.size,
+                            onAdd = { sheets.adding = true },
+                            onReview = { overlay = Overlay.Needs },
+                            onInsights = { tab = Tab.Insights },
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = padding.calculateBottomPadding() + Space.M),
+                        )
+                    }
+                }
             }
         }
     } }
@@ -192,14 +241,14 @@ fun SmsLedgerApp(store: LedgerStore) {
     AppSheets(store, notifier, sheets)
 }
 
-/** Bottom navigation: `surface` with a divider on top, selected tab in accent, no pill indicator. */
+/** Bottom navigation: frosted glass with a divider on top, selected tab in accent, no pill indicator. */
 @Composable
 private fun LedgerNavBar(selected: Tab, onSelect: (Tab) -> Unit) {
     val c = LedgerTheme.colors
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Column {
+    Column(Modifier.glass(RectangleShape)) {
         HorizontalDivider(thickness = 0.5.dp, color = c.divider)
-        NavigationBar(containerColor = c.surface, tonalElevation = 0.dp) {
+        NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp) {
             Tab.entries.forEach { item ->
                 NavigationBarItem(
                     selected = selected == item,
