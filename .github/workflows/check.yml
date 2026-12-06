@@ -1,0 +1,22 @@
+name: Android checks
+on:
+  pull_request:
+  push:
+    branches: [main, yella-upgrade]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: ./gradlew :core:test :tools:corpus:test testOfflineDebugUnitTest testSmsDebugUnitTest assembleOfflineDebug assembleSmsDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Yella-debug-APKs
+          path: app/build/outputs/apk/*/debug/*.apk
+      - run: ./gradlew lintOfflineDebug lintSmsDebug

@@ -91,13 +91,15 @@ class MatchingTest {
 
     @Test
     fun `a bank SMS merges with a matching manual entry within 6 hours (spec 8)`() {
-        val sms = bank(10, 25_000, Direction.Debit, 0)
+        val sms = bank(10, 25_000, Direction.Debit, 0).copy(payee = "Cafe")
         val manual = listOf(
             Candidate(1, 25_000, Direction.Debit, t0.minusHours(5), "Manual"),
-            Candidate(2, 25_000, Direction.Debit, t0.minusHours(1), "Manual"),
+            Candidate(2, 25_000, Direction.Debit, t0.minusHours(1), "Manual", payee = "Cafe"),
             Candidate(3, 25_000, Direction.Credit, t0, "Manual"),
         )
         assertEquals(2L, ManualMerger.match(sms, manual))
+        assertNull(ManualMerger.match(sms, manual + manual[1].copy(id = 5)))
+        assertNull(ManualMerger.match(sms.copy(payee = "Other"), manual))
         assertNull(ManualMerger.match(sms, listOf(Candidate(4, 25_000, Direction.Debit, t0.minusHours(7), "Manual"))))
     }
 }

@@ -1,6 +1,8 @@
 package com.smsledger.data
 
 import android.content.Context
+import androidx.room.withTransaction
+import kotlinx.coroutines.channels.Channel
 import com.smsledger.core.ledger.Debt
 import com.smsledger.core.ledger.LentBook
 import com.smsledger.core.ledger.LentEvent
@@ -85,6 +87,10 @@ interface LedgerDisk {
     fun markProcessed(keys: Collection<String>) {}
     /** Writes what changed between [before] and [after], in call order, off the main thread. */
     fun save(before: LedgerData, after: LedgerData)
+    fun saveIngest(before: LedgerData, after: LedgerData, keys: Collection<String>) {
+        save(before, after)
+        markProcessed(keys)
+    }
     fun savePrefs(prefs: Prefs)
     /** Erases every entry and setting. */
     fun clear()
@@ -99,11 +105,15 @@ internal fun txChanges(before: List<Tx>, after: List<Tx>): Pair<List<Tx>, List<L
 }
 
 class RoomLedgerDisk(context: Context) : LedgerDisk {
-    private val dao = LedgerDatabase.open(context).dao()
+    private val db by lazy { LedgerDatabase.open(context) }
+    private val dao get() = db.dao()
     private val prefs = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
     // One writer, so saves land in the order they were made. Lives as long as the process.
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val writes = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    init { writer.launch { for (operation in writes) operation() } }
+    private fun enqueue(operation: suspend () -> Unit) { writes.trySend(operation).getOrThrow() }
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
     override suspend fun load(): Pair<LedgerData, Prefs> {
@@ -149,11 +159,14 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
     override fun markProcessed(keys: Collection<String>) {
         if (keys.isEmpty()) return
         val rows = keys.map { ProcessedSmsEntity(it) }
-        writer.launch { dao.insertProcessed(rows) }
+        enqueue { dao.insertProcessed(rows) }
     }
 
-    override fun save(before: LedgerData, after: LedgerData) {
-        if (before == after) return
+    override fun save(before: LedgerData, after: LedgerData) = saveIngest(before, after, emptyList())
+
+    override fun saveIngest(before: LedgerData, after: LedgerData, keys: Collection<String>) {
+        if (before == after && keys.isEmpty()) return
+        val processed = keys.map(::ProcessedSmsEntity)
         val (changed, deleted) = txChanges(before.transactions, after.transactions)
         val lent = if (before.lentBook != after.lentBook) {
             after.lentBook.all.flatMap { debt ->
@@ -174,15 +187,15 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
             null
         }
         val needs = if (b.needs != a.needs) a.needs.map { it.toEntity() } else null
-        writer.launch {
+        enqueue { db.withTransaction {
             dao.save(rows, deleted, lent, rules)
-            if (accounts != null || senders != null || templates != null || needs != null) {
-                dao.saveSms(accounts, senders, templates, needs, emptyList())
+            if (accounts != null || senders != null || templates != null || needs != null || processed.isNotEmpty()) {
+                dao.saveSms(accounts, senders, templates, needs, processed)
             }
-        }
+        } }
     }
 
-    override fun savePrefs(prefs: Prefs) {
+    override fun savePrefs(prefs: Prefs) = enqueue {
         this.prefs.edit()
             .putBoolean(KEY_ONBOARDED, prefs.onboarded)
             .putLong(KEY_LIMIT, prefs.limitPaise)
@@ -198,12 +211,11 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
             .putStringSet(KEY_SIGHTINGS, prefs.sightings)
             .putStringSet(KEY_ALIASES, prefs.aliases)
             .putStringSet(KEY_DIFFERENT, prefs.differentPairs)
-            .apply()
+            .commit().also { check(it) }
     }
 
     override fun clear() {
-        prefs.edit().clear().apply()
-        writer.launch { dao.clearAll() }
+        enqueue { dao.clearAll(); check(prefs.edit().clear().commit()) }
     }
 
     private fun TxEntity.toTx() = Tx(

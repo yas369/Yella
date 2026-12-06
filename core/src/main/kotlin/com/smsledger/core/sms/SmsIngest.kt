@@ -216,7 +216,7 @@ object SmsIngest {
         Outcome.AskAccount(brand, digits, candidates, p.amountPaise, p.direction, p.counterparty, p.upiRef)
 
     private fun add(sms: RawSms, account: Account, p: ParseResult.Parsed, ctx: IngestContext): Outcome {
-        val me = Candidate(-1, p.amountPaise, p.direction, sms.at, account.key, p.upiRef)
+        val me = Candidate(-1, p.amountPaise, p.direction, sms.at, account.key, p.upiRef, payee = p.counterparty)
         if (DuplicateAlert.isDuplicate(me, ctx.recent)) return Outcome.Skip(SkipReason.Duplicate)
         val merge = ManualMerger.match(me, ctx.manual)
         val transfer = if (merge == null) TransferPairer.find(me, ctx.recent) else null

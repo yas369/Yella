@@ -1,5 +1,7 @@
 package com.smsledger.data
 
+import kotlinx.coroutines.sync.withLock
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -152,7 +154,10 @@ class LedgerStore(
 
     private var nextId = 1L
 
-    suspend fun load() {
+    private val loadLock = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun load() = loadLock.withLock {
+        if (loaded) return@withLock
         val (data, prefs) = disk.load()
         put(data)
         nextId = (data.transactions.maxOfOrNull { it.id } ?: 0L) + 1
@@ -382,10 +387,10 @@ class LedgerStore(
     }
 
     /** Runs [block], then saves whatever it changed. Every mutation goes through here. */
-    private fun <T> write(block: () -> T): T {
+    private fun <T> write(processedKeys: Collection<String> = emptyList(), block: () -> T): T {
         val before = data()
         val result = block()
-        disk.save(before, data())
+        disk.saveIngest(before, data(), processedKeys)
         return result
     }
 
@@ -406,7 +411,7 @@ class LedgerStore(
             val note = when {
                 repaid == 0L -> ""
                 income == 0L -> "Repaid"
-                else -> "Repaid + income"
+                else -> "Repaid ${formatRupees(repaid)} + income ${formatRupees(income)}"
             }
             insert(Tx(nextId++, name, "Manual", clock(), amountPaise, TxKind.Income, note = note))
             return@write when {
@@ -451,9 +456,8 @@ class LedgerStore(
     fun editDetails(tx: Tx, amountPaise: Long, kind: TxKind, payee: String): String = write {
         val current = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
         val name = payee.trim().ifBlank { current.payee }
-        if (current.kind == TxKind.Lent) {
-            lentBook = lentBook.cancelLend(current.payee, current.amountPaise).lend(name, amountPaise, current.date)
-        }
+        if (!current.excluded && current.kind == TxKind.Lent) lentBook = lentBook.cancelLend(current.payee, current.amountPaise)
+        if (!current.excluded && kind == TxKind.Lent) lentBook = lentBook.lend(name, amountPaise, current.date)
         replace(current.copy(amountPaise = amountPaise, kind = kind, payee = name))
         "Updated"
     }
@@ -461,7 +465,10 @@ class LedgerStore(
     /** "Not a transaction" (§10): kept in history, removed from every total. */
     fun setExcluded(tx: Tx, excluded: Boolean): String = write {
         val current = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
-        if (excluded && current.kind == TxKind.Lent) lentBook = lentBook.cancelLend(current.payee, current.amountPaise)
+        if (excluded != current.excluded && current.kind == TxKind.Lent) {
+            lentBook = if (excluded) lentBook.cancelLend(current.payee, current.amountPaise)
+                else lentBook.lend(current.payee, current.amountPaise, current.date)
+        }
         replace(current.copy(excluded = excluded))
         if (excluded) "Not a transaction · removed from totals" else "Counted again"
     }
@@ -786,7 +793,7 @@ class LedgerStore(
         if (fresh.isEmpty()) return 0
         val done = ArrayList<String>(fresh.size)
         var added = 0
-        write {
+        write(done) {
             val batch = ArrayList<Tx>()
             // Messages are read oldest first, so batch rows are in time order: rows that fell out of
             // the look-back window stay out, and each message only looks at its own last day.
@@ -812,7 +819,6 @@ class LedgerStore(
             refreshBulk()
         }
         processed += done
-        disk.markProcessed(done)
         if (sightingsChanged) {
             sightingsChanged = false
             disk.savePrefs(prefs())
@@ -835,7 +841,7 @@ class LedgerStore(
             .toList()
         val manual = near
             .filter { it.accountKey == null && it.account == MANUAL && minutes(it) <= SmsDefaults.MANUAL_MERGE_HOURS * 60 }
-            .map { Candidate(it.id, it.amountPaise, it.direction(), it.at, MANUAL) }.toList()
+            .map { Candidate(it.id, it.amountPaise, it.direction(), it.at, MANUAL, payee = it.payee) }.toList()
         return IngestContext(
             senders = senders,
             mine = withSpellings(mineAccounts),
@@ -912,7 +918,7 @@ class LedgerStore(
             // §9: a repayment from someone who owes you closes the debt instead of counting as income.
             val (book, income) = lentBook.repay(payee, out.amountPaise, sms.at.toLocalDate())
             lentBook = book
-            note = if (income == 0L) "Repaid" else "Repaid + income"
+            note = if (income == 0L) "Repaid" else "Repaid ${formatRupees(out.amountPaise - income)} + income ${formatRupees(income)}"
         }
         val id = nextId++
         val pairing = out.transfer
