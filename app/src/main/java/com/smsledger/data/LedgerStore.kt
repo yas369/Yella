@@ -16,6 +16,7 @@ import com.smsledger.core.ledger.InsightsSnapshot
 import com.smsledger.core.ledger.LedgerEntry
 import com.smsledger.core.ledger.LedgerMath
 import com.smsledger.core.ledger.LentBook
+import com.smsledger.core.ledger.PayeeNames
 import com.smsledger.core.ledger.LentEventKind
 import com.smsledger.core.limit.AlertPolicy
 import com.smsledger.core.limit.LimitAlert
@@ -196,6 +197,7 @@ class LedgerStore(
         if (loaded) return@withLock
         val (data, prefs) = disk.load()
         put(data)
+        dropNamelessCards()
         nextId = (data.transactions.maxOfOrNull { it.id } ?: 0L) + 1
         nextNeedId = (data.sms.needs.maxOfOrNull { it.id } ?: 0L) + 1
         processed.clear(); processed += disk.processedKeys()
@@ -367,7 +369,15 @@ class LedgerStore(
 
     val debtors: List<Debtor> get() = lentBook.owing.map { it.toDebtor() }
 
-    fun similarCount(tx: Tx): Int = CategoryRules.similarCount(entries, tx.toEntry())
+    /** Labels the app falls back to when a message names no payee, so they are never treated as one. */
+    private val accountLabels: Set<String> get() =
+        (accounts.map { it.account.shortLabel } + accounts.map { it.account.label } + transactions.map { it.account }).toSet()
+
+    /** True when the row names a real payee, so "all payments to X" and bulk tagging make sense. */
+    fun hasNamedPayee(tx: Tx): Boolean = PayeeNames.isNamed(tx.payee, accountLabels + tx.account)
+
+    /** "All like this" only counts rows that share a named payee; a nameless row stands alone. */
+    fun similarCount(tx: Tx): Int = if (hasNamedPayee(tx)) CategoryRules.similarCount(entries, tx.toEntry()) else 1
 
     /** Untagged debits from [payee] — what a "Tag in one go" card covers. */
     fun untaggedCount(payee: String): Int =
@@ -476,11 +486,14 @@ class LedgerStore(
     /** Category from the edit sheet or Needs you. Always becomes the payee's rule (§11). */
     fun setCategory(tx: Tx, categoryId: String, allLikeThis: Boolean): String = write {
         val target = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
-        val updated = CategoryRules.apply(entries, target.toEntry(), categoryId, allLikeThis).associate { it.id to it.categoryId }
+        // A row with no real payee (account label, opaque handle) only ever tags itself.
+        val named = hasNamedPayee(target)
+        val widen = allLikeThis && named
+        val updated = CategoryRules.apply(entries, target.toEntry(), categoryId, widen).associate { it.id to it.categoryId }
         transactions.replaceAll { it.copy(categoryId = updated[it.id]) }
-        payeeRules[CategoryRules.payeeKey(tx.payee)] = categoryId
+        if (named) payeeRules[CategoryRules.payeeKey(tx.payee)] = categoryId
         val name = category(categoryId)
-        val scope = if (allLikeThis) "all ${tx.payee} payments" else tx.payee
+        val scope = if (widen) "all ${PayeeNames.display(tx.payee)} payments" else PayeeNames.display(tx.payee)
         val note = if (name?.countsDaily == false) " · not counted toward the daily limit" else ""
         "${name?.name} for $scope$note"
     }
@@ -992,7 +1005,9 @@ class LedgerStore(
             return false
         }
         val moneyIn = out.direction == Direction.Credit
-        val payee = out.counterparty ?: if (account.isWallet && moneyIn) "Added to ${account.shortLabel}" else account.shortLabel
+        val payee = out.counterparty?.let { if (PayeeNames.isOpaque(it)) PayeeNames.UPI_PAYMENT else it }
+            ?: if (account.isWallet && moneyIn) "Added to ${account.shortLabel}" else account.shortLabel
+        val named = PayeeNames.isNamed(payee, accountLabels + account.shortLabel)
         var note = ""
         var repayment = 0L
         var kind = if (moneyIn) TxKind.Income else TxKind.Spend
@@ -1026,10 +1041,10 @@ class LedgerStore(
             }
             null -> Unit
         }
-        val category = if (kind == TxKind.Spend) CategoryRules.categoryFor(payee, payeeRules) else null
+        val category = if (kind == TxKind.Spend && named) CategoryRules.categoryFor(payee, payeeRules) else null
         batch += Tx(id, payee, account.shortLabel, sms.at, out.amountPaise, kind, category, sms.body, note, accountKey = account.key, upiRef = out.upiRef, originalCredit = moneyIn, repaymentPaise = repayment)
         // §11/§15: a new payee is asked once; older imports don't flood the queue.
-        if (kind == TxKind.Spend && category == null && Duration.between(sms.at, clock()).toDays() <= NEW_PAYEE_DAYS &&
+        if (kind == TxKind.Spend && category == null && named && Duration.between(sms.at, clock()).toDays() <= NEW_PAYEE_DAYS &&
             needs.none { (it as? NeedsItem.NewPayee)?.payee?.let(CategoryRules::payeeKey) == CategoryRules.payeeKey(payee) }
         ) {
             needs += NeedsItem.NewPayee(nextNeedId++, id, payee, out.amountPaise, com.smsledger.ui.model.dayLabel(sms.at.toLocalDate(), today), sms.body)
@@ -1037,9 +1052,16 @@ class LedgerStore(
         return true
     }
 
+    /** Cards raised earlier for a "payee" that was really an account label or opaque handle: they cover nothing real. */
+    private fun dropNamelessCards() {
+        val labels = accountLabels
+        needs.removeAll { (it is NeedsItem.Bulk && !PayeeNames.isNamed(it.payee, labels)) || (it is NeedsItem.NewPayee && !PayeeNames.isNamed(it.payee, labels)) }
+    }
+
     /** Three or more untagged payments to one payee become one "Tag in one go" card (§15.5). */
     private fun refreshBulk() {
-        val untagged = transactions.filter { it.kind == TxKind.Spend && it.categoryId == null && !it.excluded }
+        dropNamelessCards()
+        val untagged = transactions.filter { it.kind == TxKind.Spend && it.categoryId == null && !it.excluded && hasNamedPayee(it) }
             .groupBy { CategoryRules.payeeKey(it.payee) }.filter { it.value.size >= BULK_MIN }
         untagged.forEach { (key, rows) ->
             // The one card covers every payment to this payee, including ones that arrive after it was raised.

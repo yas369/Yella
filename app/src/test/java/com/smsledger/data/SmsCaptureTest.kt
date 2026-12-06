@@ -134,6 +134,18 @@ class SmsCaptureTest {
     }
 
     @Test
+    fun `payments with no readable payee are not grouped under the account name`() {
+        val s = store().setUp()
+        val rows = (1..5).map { i ->
+            sms("HDFCBK", "Rs ${100 + i} debited from a/c XX4821 on 0$i-12-26", now.minusMinutes(60L * i))
+        }
+        s.ingestScan(rows, newestMillis = 9)
+        assertTrue(s.needs.none { it is NeedsItem.Bulk })
+        val tx = s.transactions.first()
+        assertEquals(1, s.similarCount(tx))
+    }
+
+    @Test
     fun `teaching all like this reads the waiting messages with the same wording (spec 7)`() {
         val s = store().setUp()
         s.ingestScan(

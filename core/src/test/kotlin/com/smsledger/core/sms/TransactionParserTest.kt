@@ -153,4 +153,24 @@ class TransactionParserTest {
     fun `failed and declined stay skipped even when the text also says debited`() {
         assertEquals(SkipReason.NotCompleted, skipped("UPI txn of Rs 300 from a/c XX1234 failed. Amount debited, if any, will be reversed in 3 days."))
     }
+
+    @Test
+    fun `slice style debit reads the payee before the UPI reference`() {
+        val p = parsed("Rs. 8,000 sent from a/c xx2721 on 03-Dec-26 to RR PG FOR GENTS (UPI Ref: 022952686297). Not you? Call 08048329999 - slice")
+        assertEquals(800_000L, p.amountPaise)
+        assertEquals("RR PG FOR GENTS", p.counterparty)
+    }
+
+    @Test
+    fun `a credit names the sender when there is one`() {
+        val p = parsed("Rs. 500 received in a/c xx2721 on 03-Dec-26 from RAHUL S (UPI Ref: 022952686298). - slice")
+        assertEquals(Direction.Credit, p.direction)
+        assertEquals("RAHUL S", p.counterparty)
+    }
+
+    @Test
+    fun `messages with no figure that looks like money are skipped, not asked about`() {
+        assertEquals(SkipReason.NoAmount, skipped("Transactions in your account no.XXXXXXXXXXX3151 has crossed the declared Annual Income/Turnover during the current financial year. Kindly contact your branch."))
+        assertEquals(SkipReason.NoAmount, skipped("You have successfully set the UPI PIN for your slice bank account XXXX2721. Not you? Call 080-4832-9999 - slice"))
+    }
 }

@@ -30,7 +30,13 @@ object Patterns {
     private val PHONE = Regex("""(?<!\d)(?:\+?91[\- ]?)?([6-9]\d{9})(?!\d)""")
     private val UPI_REF = Regex("""(?i)(?:upi[\s/:]*(?:ref(?:erence)?|txn|id)?\.?\s*(?:no\.?)?\s*[:#\-]?\s*|\bref(?:erence)?\.?\s*(?:no\.?)?\s*[:#\-]?\s*|\brrn\s*[:#\-]?\s*|\btxn\s*id\s*[:#.\-]?\s*)(\d{12})(?!\d)""")
     private val AT_MERCHANT = Regex("""(?i)\bat\s+([A-Za-z0-9][A-Za-z0-9&'.\- ]{0,40}?)(?=\s+(?:on|from|via|ref|using)\b|[.,]|\s*$)""")
-    private val TO_PAYEE = Regex("""\b(?:to|towards)\s+([A-Z][A-Za-z0-9&'.\- ]{0,40}?)(?=\s+(?:on|from|via|ref|using|upi)\b|[.,]|\s*$)""")
+    private val TO_PAYEE = Regex("""\b(?:to|towards)\s+([A-Z][A-Za-z0-9&'.\- ]{0,40}?)(?=\s+(?:on|from|via|ref|using|upi)\b|\s*\(|[.,]|\s*$)""")
+
+    /** Who sent the money, for credits: "received in a/c xx2721 from RAHUL S (UPI Ref ...)". */
+    private val FROM_PAYEE = Regex("""\bfrom\s+([A-Z][A-Za-z0-9&'.\- ]{0,40}?)(?=\s+(?:on|via|ref|using|upi|to)\b|\s*\(|[.,]|\s*$)""")
+
+    /** A figure that reads as money without a currency word: "2000.00", "1,25,000". Not a date, mask or reference. */
+    private val MONEY_NUMBER = Regex("""(?<![\d.,])\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?(?!\d)|(?<![\d.,])\d+\.\d{2}(?!\d)""")
 
     private val MONEY_WORDS = Regex("""(?i)\b(debited|credited|paid|spent|received|withdrawn|refund(?:ed)?)\b""")
 
@@ -68,6 +74,9 @@ object Patterns {
     }
 
     fun hasAmount(body: String): Boolean = AMOUNT.containsMatchIn(body)
+
+    /** A currency amount, or a figure shaped like one. False for messages that carry only masks, dates and references. */
+    fun hasMoneyLikeNumber(body: String): Boolean = hasAmount(body) || MONEY_NUMBER.containsMatchIn(body)
 
     fun hasShorthand(body: String): Boolean = SHORTHAND.containsMatchIn(body)
 
@@ -111,11 +120,12 @@ object Patterns {
     fun upiRef(body: String): String? = UPI_REF.find(body)?.groupValues?.get(1)
 
     /** VPA, then phone, then merchant ("at X", "to X"). */
-    fun counterparty(body: String): String? =
+    fun counterparty(body: String, credit: Boolean = false): String? =
         VPA.find(body)?.groupValues?.get(1)
             ?: PHONE.find(body)?.groupValues?.get(1)
             ?: AT_MERCHANT.find(body)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
             ?: TO_PAYEE.find(body)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: (if (credit) FROM_PAYEE.find(body)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() } else null)
 
     fun mentionsMoney(body: String): Boolean = hasAmount(body) || MONEY_WORDS.containsMatchIn(body)
 

@@ -82,7 +82,7 @@ object BankNames {
         "AXIS" to ("Axis Bank" to "Axis"), "KOTAK" to ("Kotak Bank" to "Kotak"), "CUBANK" to ("City Union Bank" to "CUB"),
         "IDFC" to ("IDFC First Bank" to "IDFC"), "YESBNK" to ("Yes Bank" to "Yes"), "PNB" to ("Punjab National Bank" to "PNB"),
         "BOB" to ("Bank of Baroda" to "BoB"), "CANBNK" to ("Canara Bank" to "Canara"), "INDUS" to ("IndusInd Bank" to "IndusInd"),
-        "FEDBNK" to ("Federal Bank" to "Federal"), "UNIONB" to ("Union Bank" to "Union"), "IOB" to ("Indian Overseas Bank" to "IOB"),
+        "CUBLTD" to ("City Union Bank" to "CUB"), "SLCBNK" to ("slice" to "slice"), "FEDBNK" to ("Federal Bank" to "Federal"), "UNIONB" to ("Union Bank" to "Union"), "IOB" to ("Indian Overseas Bank" to "IOB"),
     )
 
     private fun find(brand: String) = NAMES.firstOrNull { brand.uppercase().contains(it.first) }?.second

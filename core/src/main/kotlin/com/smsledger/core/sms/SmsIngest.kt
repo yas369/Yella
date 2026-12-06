@@ -115,7 +115,7 @@ object SmsIngest {
             WalletKind.TopUp, WalletKind.Credit -> Direction.Credit
             else -> Direction.Debit
         }
-        val parsed = ParseResult.Parsed(amount, direction, null, Patterns.upiRef(sms.body), Patterns.counterparty(sms.body))
+        val parsed = ParseResult.Parsed(amount, direction, null, Patterns.upiRef(sms.body), Patterns.counterparty(sms.body, direction == Direction.Credit))
         return add(sms, account, parsed, ctx)
     }
 
@@ -181,7 +181,7 @@ object SmsIngest {
         if (!answer.isTransaction) return Outcome.Skip(null) to null
         val amount = Templatizer.amountAt(template, answer.amountIndex)?.takeIf { it > 0 } ?: return Outcome.Unreadable(null) to null
         val direction = if (answer.moneyIn) Direction.Credit else Direction.Debit
-        return null to ParseResult.Parsed(amount, direction, Patterns.maskedDigits(sms.body), Patterns.upiRef(sms.body), Patterns.counterparty(sms.body))
+        return null to ParseResult.Parsed(amount, direction, Patterns.maskedDigits(sms.body), Patterns.upiRef(sms.body), Patterns.counterparty(sms.body, direction == Direction.Credit))
     }
 
     /**
