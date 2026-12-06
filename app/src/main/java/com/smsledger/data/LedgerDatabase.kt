@@ -196,6 +196,6 @@ abstract class LedgerDatabase : RoomDatabase() {
 
     companion object {
         fun open(context: Context): LedgerDatabase =
-            Room.databaseBuilder(context.applicationContext, LedgerDatabase::class.java, "ledger.db").build()
+            LedgerArchive.open(context.applicationContext)
     }
 }

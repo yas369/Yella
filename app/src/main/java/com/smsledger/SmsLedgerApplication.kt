@@ -18,7 +18,13 @@ import kotlinx.coroutines.withContext
 
 /** Holds the one [LedgerStore] for the process, so it survives activity recreation. */
 class SmsLedgerApplication : Application() {
-    val store: LedgerStore by lazy { LedgerStore(RoomLedgerDisk(this)) }
+    val disk by lazy { RoomLedgerDisk(this) }
+    val store: LedgerStore by lazy { LedgerStore(disk) }
+
+    suspend fun restoreEmpty(archive: org.json.JSONObject) = scanLock.withLock {
+        disk.restoreEmpty(archive)
+        store.reload()
+    }
 
     /** Main-thread scope for store work started outside a screen (receiver, catch-up). */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -43,6 +49,7 @@ class SmsLedgerApplication : Application() {
         val read = withContext(Dispatchers.IO) { SmsInbox.read(this@SmsLedgerApplication, since) }
         store.ingestScan(read.messages, read.newestMillis)
         if (full) store.finishRescan()
+        disk.flush()
         val spent = store.spentTodayPaise
         WidgetSnapshot.publish(this, limitStatus(spent, store.limitPaise), spent, store.limitPaise)
         LedgerNotifications.postDue(this, store)

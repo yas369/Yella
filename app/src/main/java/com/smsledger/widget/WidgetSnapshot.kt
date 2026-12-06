@@ -53,6 +53,7 @@ data class WidgetSnapshot(
         }
 
         fun load(context: Context): WidgetSnapshot {
+            if (com.smsledger.DeviceLock.enabled(context)) return Placeholder
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             @Suppress("UNCHECKED_CAST")
             return fromStored(prefs.all as Map<String, String>) ?: Placeholder
@@ -60,7 +61,7 @@ data class WidgetSnapshot(
 
         /** Saves the snapshot and redraws every placed widget. */
         suspend fun publish(context: Context, status: LimitStatus, spentPaise: Long, limitPaise: Long) {
-            val snapshot = from(status, spentPaise, limitPaise)
+            val snapshot = if (com.smsledger.DeviceLock.enabled(context)) Placeholder else from(status, spentPaise, limitPaise)
             val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             snapshot.toStored().forEach { (key, value) -> editor.putString(key, value) }
             editor.apply()

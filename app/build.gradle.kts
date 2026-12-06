@@ -87,6 +87,8 @@ kotlin {
 
 dependencies {
     implementation(project(":core"))
+    implementation("net.zetetic:sqlcipher-android:4.12.0@aar")
+    implementation("androidx.biometric:biometric:1.1.0")
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.splashscreen)

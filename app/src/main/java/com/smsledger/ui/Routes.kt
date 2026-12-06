@@ -98,6 +98,7 @@ internal fun SettingsRoute(store: LedgerStore, notifier: Notifier, sheets: Sheet
         if (turnOn && !allowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
     SettingsScreen(
+        transactions = store.transactions,
         state = SettingsState(
             limitPaise = store.limitPaise,
             darkOverride = store.darkOverride,

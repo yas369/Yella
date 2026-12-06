@@ -116,7 +116,7 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
     private fun enqueue(operation: suspend () -> Unit) { writes.trySend(operation).getOrThrow() }
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
-    override suspend fun load(): Pair<LedgerData, Prefs> {
+    override suspend fun load(): Pair<LedgerData, Prefs> = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val data = LedgerData(
             transactions = dao.transactions().map { it.toTx() },
             lentBook = LentBook.of(
@@ -151,7 +151,7 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
             aliases = prefs.getStringSet(KEY_ALIASES, null)?.toSet().orEmpty(),
             differentPairs = prefs.getStringSet(KEY_DIFFERENT, null)?.toSet().orEmpty(),
         )
-        return data to settings
+        data to settings
     }
 
     override suspend fun processedKeys(): Set<String> = dao.processedKeys().toHashSet()
@@ -214,6 +214,43 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
             .commit().also { check(it) }
     }
 
+    private suspend fun <T> queued(block: suspend () -> T): T {
+        val reply = kotlinx.coroutines.CompletableDeferred<T>()
+        enqueue { try { reply.complete(block()) } catch (e: Exception) { reply.completeExceptionally(e) } }
+        return reply.await()
+    }
+    suspend fun flush() = queued { Unit }
+
+    suspend fun backup(): org.json.JSONObject = queued {
+        val options = org.json.JSONObject()
+        prefs.all.forEach { (key,value) -> options.put(key, when (value) {
+            is Set<*> -> org.json.JSONArray(value.toList())
+            else -> value
+        }) }
+        org.json.JSONObject().put("rows",db.withTransaction { LedgerArchive.capture(db.openHelper.writableDatabase) }).put("settings",options)
+    }
+
+    suspend fun restoreEmpty(archive: org.json.JSONObject) = queued {
+        val options = archive.getJSONObject("settings")
+        val edit = prefs.edit()
+        options.keys().forEach { key -> when (key) {
+            KEY_DARK -> edit.putInt(key,options.getInt(key))
+            KEY_LIMIT, KEY_ALERT_DAY, KEY_LAST_SCAN -> edit.putLong(key,options.getLong(key))
+            KEY_ONBOARDED, KEY_LIMIT_ALERTS, KEY_LENT_REMINDER -> edit.putBoolean(key,options.getBoolean(key))
+            KEY_ALERTS_SENT, KEY_LENT_MONTH, KEY_NOT_DAILY -> edit.putString(key,options.getString(key))
+            KEY_SIGHTINGS, KEY_ALIASES, KEY_DIFFERENT -> {
+                val a = options.getJSONArray(key)
+                edit.putStringSet(key,(0 until a.length()).map { a.getString(it) }.toSet())
+            }
+        } }
+        db.withTransaction {
+            check(dao.transactions().isEmpty() && dao.accounts().isEmpty() && dao.lentEvents().isEmpty()
+                && dao.needs().isEmpty() && dao.templates().isEmpty() && dao.processedKeys().isEmpty()
+                && dao.payeeRules().isEmpty() && dao.senders().isEmpty()) { "Restore requires an empty ledger" }
+            LedgerArchive.restore(db.openHelper.writableDatabase,archive.getJSONObject("rows"))
+            check(edit.putBoolean(KEY_AUTOMATIC,false).commit())
+        }
+    }
     override fun clear() {
         enqueue { dao.clearAll(); check(prefs.edit().clear().commit()) }
     }

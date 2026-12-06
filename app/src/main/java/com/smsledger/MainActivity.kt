@@ -17,7 +17,13 @@ import com.smsledger.data.LedgerStore
 import kotlinx.coroutines.launch
 import com.smsledger.ui.theme.SmsLedgerTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : androidx.fragment.app.FragmentActivity() {
+    private var unlocked = androidx.compose.runtime.mutableStateOf(false)
+
+    override fun onStop() {
+        unlocked.value = false
+        super.onStop()
+    }
 
     private val store: LedgerStore get() = (application as SmsLedgerApplication).store
 
@@ -25,6 +31,7 @@ class MainActivity : ComponentActivity() {
         // Keep the splash up until the ledger has been read from disk, so no empty state flashes.
         installSplashScreen().setKeepOnScreenCondition { !store.loaded }
         super.onCreate(savedInstanceState)
+        if (DeviceLock.enabled(this)) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         if (!store.loaded) lifecycleScope.launch { store.load() }
         handle(intent)
         enableEdgeToEdge()
@@ -37,7 +44,11 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
             SmsLedgerTheme(darkTheme = dark) {
-                if (store.loaded) SmsLedgerApp(store)
+                if (DeviceLock.enabled(this) && !unlocked.value) {
+                    androidx.compose.material3.Button(onClick = { DeviceLock.authenticate(this) { unlocked.value = it } }) {
+                        androidx.compose.material3.Text("Unlock Yella")
+                    }
+                } else if (store.loaded) SmsLedgerApp(store)
             }
         }
     }

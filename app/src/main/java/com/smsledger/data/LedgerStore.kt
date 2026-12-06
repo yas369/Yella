@@ -154,6 +154,8 @@ class LedgerStore(
 
     private var nextId = 1L
 
+    internal suspend fun reload() { loaded = false; load() }
+
     private val loadLock = kotlinx.coroutines.sync.Mutex()
 
     suspend fun load() = loadLock.withLock {
