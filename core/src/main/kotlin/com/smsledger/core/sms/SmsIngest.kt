@@ -125,7 +125,10 @@ object SmsIngest {
         // A learned template answers "is this a transaction, and which number is the amount" (§9).
         val learned = learned(sms, ctx)
         learned?.first?.let { return it }
-        val parsed: ParseResult.Parsed? = learned?.second ?: TransactionParser.parse(sms.body) as? ParseResult.Parsed
+        val parseResult = if (learned?.second == null) TransactionParser.parse(sms.body) else null
+        // No figure that looks like money (an annual-income notice, "UPI PIN set"): nothing to ask about.
+        (parseResult as? ParseResult.Skipped)?.let { return Outcome.Skip(it.reason) }
+        val parsed: ParseResult.Parsed? = learned?.second ?: parseResult as? ParseResult.Parsed
 
         // The account gate (§8.0): a message that names no account of the user's creates nothing.
         if (Patterns.accountRuns(sms.body).isEmpty()) {
