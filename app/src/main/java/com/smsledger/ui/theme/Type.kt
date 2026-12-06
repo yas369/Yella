@@ -29,6 +29,7 @@ private fun text(size: TextUnit, weight: FontWeight, lineHeight: TextUnit, track
     TextStyle(fontFamily = AppSans, fontSize = size, fontWeight = weight, lineHeight = lineHeight, letterSpacing = tracking)
 
 // design.md §3 scale. Large sizes are set slightly tight, as the reference style does.
+private val DisplayBase = text(64.sp, FontWeight.Bold, 70.sp, (-1.6).sp)
 private val Hero = text(48.sp, FontWeight.Bold, 56.sp, (-0.8).sp)
 private val LargeTitle = text(34.sp, FontWeight.Bold, 41.sp, (-0.4).sp)
 private val Title = text(22.sp, FontWeight.Bold, 28.sp, (-0.2).sp)
@@ -63,6 +64,8 @@ internal val LedgerTypography = Typography(
 private const val TABULAR = "tnum"
 
 object MoneyStyles {
+    /** The Today hero amount only (§3): one per app. */
+    val Display: TextStyle = DisplayBase.copy(fontFeatureSettings = TABULAR)
     /** "₹160 left today": one per screen at most. */
     val Hero: TextStyle = LedgerTypography.displayLarge.copy(fontFeatureSettings = TABULAR)
     /** Amounts in rows. */

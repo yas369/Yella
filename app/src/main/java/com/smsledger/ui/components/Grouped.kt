@@ -30,7 +30,7 @@ enum class GroupPosition {
     }
 }
 
-private val Corner = 12.dp
+private val Corner = 16.dp
 private val TopShape = RoundedCornerShape(topStart = Corner, topEnd = Corner)
 private val BottomShape = RoundedCornerShape(bottomStart = Corner, bottomEnd = Corner)
 

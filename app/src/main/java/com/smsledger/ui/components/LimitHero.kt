@@ -1,6 +1,17 @@
 package com.smsledger.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import com.smsledger.ui.theme.Radius
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
@@ -47,12 +58,17 @@ fun LimitHero(status: LimitStatus, spentPaise: Long, limitPaise: Long, modifier:
     val amount = if (over) status.overPaise else status.remainingPaise
     val phrase = if (over) "over limit" else "left today"
     val color by animateColorAsState(levelColor(status.level), MaterialTheme.motionScheme.defaultEffectsSpec(), label = "heroColor")
+    // The answer counts up from zero once per launch (§6); not at all when the system has animations off.
+    val context = LocalContext.current
+    val animates = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
+    val shown = remember { Animatable(if (animates) 0f else amount.toFloat()) }
+    LaunchedEffect(amount) { shown.animateTo(amount.toFloat(), tween(COUNT_UP_MS, easing = FastOutSlowInEasing)) }
     val spent = "${formatRupees(spentPaise)} of ${formatRupees(limitPaise)} spent"
 
     Column(modifier.clearAndSetSemantics { contentDescription = "${formatRupees(amount)} $phrase. $spent" }) {
         // Amount and phrase share a baseline; at large font sizes the phrase wraps below.
         FlowRow(itemVerticalAlignment = Alignment.Bottom) {
-            Text(formatRupees(amount), style = MoneyStyles.Hero, color = color, modifier = Modifier.alignByBaseline())
+            Text(formatRupees(shown.value.toLong()), style = MoneyStyles.Display, color = color, modifier = Modifier.alignByBaseline())
             Text(
                 " $phrase",
                 style = MaterialTheme.typography.titleLarge,
@@ -62,14 +78,34 @@ fun LimitHero(status: LimitStatus, spentPaise: Long, limitPaise: Long, modifier:
         }
         Spacer(Modifier.height(Space.XS))
         Text(spent, style = MoneyStyles.Label, color = LedgerTheme.colors.textSecondary)
-        LimitBar(status.fraction, status.level, Modifier.padding(top = Space.M))
+        LimitBar(status.fraction, status.level, Modifier.padding(top = Space.L))
     }
 }
 
-/** §6 Progress: thin 4dp bar, `divider` track, fill by state. No rings, no rounded caps. */
+private const val COUNT_UP_MS = 600
+
+/** The hero card (§6): a 24dp card with a soft wash of the state colour fading into `surface`. */
+@Composable
+fun Modifier.heroCard(level: LimitLevel): Modifier {
+    val c = LedgerTheme.colors
+    val tint = when (level) {
+        LimitLevel.Ok -> c.accent
+        LimitLevel.Warning -> c.near
+        LimitLevel.Over -> c.over
+    }
+    val wash by animateColorAsState(tint.copy(alpha = 0.16f), MaterialTheme.motionScheme.defaultEffectsSpec(), label = "heroWash")
+    return this
+        .fillMaxWidth()
+        .padding(horizontal = Space.Gutter)
+        .clip(Radius.Hero)
+        .background(Brush.verticalGradient(listOf(wash, c.surface)), Radius.Hero)
+}
+
+/** §6 Progress: 10dp bar, `divider` track, fill by state. No rings, no rounded caps. */
 @Composable
 fun LimitBar(fraction: Float, level: LimitLevel, modifier: Modifier = Modifier) {
-    val fill by animateColorAsState(levelColor(level), MaterialTheme.motionScheme.defaultEffectsSpec(), label = "barColor")
+    val c = LedgerTheme.colors
+    val fill by animateColorAsState(if (level == LimitLevel.Ok) c.accent else levelColor(level), MaterialTheme.motionScheme.defaultEffectsSpec(), label = "barColor")
     val progress by animateFloatAsState(fraction, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "barFill")
     val track = LedgerTheme.colors.fill
     Canvas(modifier.fillMaxWidth().height(Dims.Bar)) {

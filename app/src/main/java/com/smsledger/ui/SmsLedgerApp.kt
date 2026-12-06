@@ -196,13 +196,17 @@ fun SmsLedgerApp(store: LedgerStore) {
 @Composable
 private fun LedgerNavBar(selected: Tab, onSelect: (Tab) -> Unit) {
     val c = LedgerTheme.colors
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Column {
         HorizontalDivider(thickness = 0.5.dp, color = c.divider)
         NavigationBar(containerColor = c.surface, tonalElevation = 0.dp) {
             Tab.entries.forEach { item ->
                 NavigationBarItem(
                     selected = selected == item,
-                    onClick = { onSelect(item) },
+                    onClick = {
+                        if (selected != item) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        onSelect(item)
+                    },
                     label = { Text(item.label, style = MaterialTheme.typography.labelSmall) },
                     icon = { Icon(if (selected == item) item.selectedIcon else item.icon, contentDescription = null) },
                     colors = NavigationBarItemDefaults.colors(
