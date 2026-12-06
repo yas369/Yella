@@ -38,6 +38,9 @@ internal fun financeSummary(rows: List<Tx>, today: LocalDate): String = buildStr
     val month = YearMonth.from(today)
     appendLine("This month  " + formatRupees(spent(month.atDay(1),today)))
     appendLine("Previous month  " + formatRupees(spent(month.minusMonths(1).atDay(1),month.atDay(1).minusDays(1))))
+    val credits = active.filter { it.kind == TxKind.Income && YearMonth.from(it.date) == month }
+    appendLine("Income this month  " + formatRupees(credits.mapNotNull { it.incomePaise }.sum()))
+    if (credits.any { it.incomePaise == null }) appendLine("Historical mixed repayments with unknown splits are excluded from income.")
     spends.filter { YearMonth.from(it.date) == month }.groupBy { it.categoryId ?: "Uncategorised" }
         .mapValues { (_, v) -> v.sumOf { it.amountPaise } }.entries.sortedByDescending { it.value }
         .forEach { appendLine("${it.key}  ${formatRupees(it.value)}") }

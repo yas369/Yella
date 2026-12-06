@@ -8,8 +8,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 private fun cells(tx: Tx) = listOf(tx.at.toString(), tx.account, tx.payee, tx.kind.name,
-    BigDecimal.valueOf(tx.amountPaise, 2).toPlainString(), tx.categoryId.orEmpty(), tx.note, tx.excluded.toString())
-private val columns = listOf("Time", "Account", "Payee", "Type", "Rupees", "Category", "Note", "Excluded")
+    BigDecimal.valueOf(tx.amountPaise, 2).toPlainString(), tx.categoryId.orEmpty(), tx.note, tx.excluded.toString(), tx.incomePaise?.let { BigDecimal.valueOf(it,2).toPlainString() }.orEmpty())
+private val columns = listOf("Time", "Account", "Payee", "Type", "Rupees", "Category", "Note", "Excluded", "Income portion (INR)")
 
 internal fun exportCsv(rows: List<Tx>, stream: OutputStream) {
     stream.bufferedWriter(Charsets.UTF_8).use { out ->
@@ -47,7 +47,7 @@ internal fun exportWorkbook(rows: List<Tx>, stream: OutputStream) {
         fun record(fields: List<String>, header: Boolean) {
             out.write("<row>")
             fields.forEachIndexed { i, v ->
-                if (i == 4 && !header) out.write("<c><v>$v</v></c>") else {
+                if ((i == 4 || i == 8) && !header && v.isNotEmpty()) out.write("<c><v>$v</v></c>") else {
                     val text = v.filter { it >= ' ' || it in "\t\r\n" }.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                     out.write("""<c t="inlineStr"><is><t xml:space="preserve">$text</t></is></c>""")
                 }

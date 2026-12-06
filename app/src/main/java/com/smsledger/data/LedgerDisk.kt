@@ -271,6 +271,8 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
         excluded = excluded,
         accountKey = accountKey,
         upiRef = upiRef,
+        originalCredit = originalCredit,
+        repaymentPaise = repaymentPaise,
     )
 
     private fun millis(at: LocalDateTime) = at.atZone(zone).toInstant().toEpochMilli()
@@ -314,6 +316,8 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
         excluded = excluded,
         accountKey = accountKey,
         upiRef = upiRef,
+        originalCredit = originalCredit,
+        repaymentPaise = repaymentPaise,
     )
 
     private companion object {

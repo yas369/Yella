@@ -427,7 +427,7 @@ class LedgerStore(
                 income == 0L -> "Repaid"
                 else -> "Repaid ${formatRupees(repaid)} + income ${formatRupees(income)}"
             }
-            insert(Tx(nextId++, name, "Manual", clock(), amountPaise, TxKind.Income, note = note))
+            insert(Tx(nextId++, name, "Manual", clock(), amountPaise, TxKind.Income, note = note, repaymentPaise = repaid, originalCredit = true))
             return@write when {
                 repaid == 0L -> "Added ${formatRupees(amountPaise)} received"
                 repaid < owed -> "$name repaid ${formatRupees(repaid)} · ${formatRupees(owed - repaid)} still owed"
@@ -840,7 +840,8 @@ class LedgerStore(
         return added
     }
 
-    private fun Tx.direction(): Direction = if (kind == TxKind.Income) Direction.Credit else Direction.Debit
+    private fun Tx.direction(): Direction = if (originalCredit == true || kind == TxKind.Income ||
+        (kind == TxKind.Transfer && originalCredit == null && (sms?.let(com.smsledger.core.sms.TransactionParser::parse) as? com.smsledger.core.sms.ParseResult.Parsed)?.direction == Direction.Credit)) Direction.Credit else Direction.Debit
 
     private fun context(sms: RawSms, nearby: List<Int>, batch: List<Tx>): IngestContext {
         // [nearby] holds positions in the saved list, which is not reordered during an import. Rows are looked up live, so a row changed earlier in this import (merged, paired) is seen as it is now.
@@ -927,11 +928,13 @@ class LedgerStore(
         val moneyIn = out.direction == Direction.Credit
         val payee = out.counterparty ?: if (account.isWallet && moneyIn) "Added to ${account.shortLabel}" else account.shortLabel
         var note = ""
+        var repayment = 0L
         var kind = if (moneyIn) TxKind.Income else TxKind.Spend
-        if (moneyIn && out.counterparty != null && lentBook.outstanding(payee) > 0) {
+        if (out.transfer == null && moneyIn && out.counterparty != null && lentBook.outstanding(payee) > 0) {
             // §9: a repayment from someone who owes you closes the debt instead of counting as income.
             val (book, income) = lentBook.repay(payee, out.amountPaise, sms.at.toLocalDate())
             lentBook = book
+            repayment = out.amountPaise - income
             note = if (income == 0L) "Repaid" else "Repaid ${formatRupees(out.amountPaise - income)} + income ${formatRupees(income)}"
         }
         val id = nextId++
@@ -958,7 +961,7 @@ class LedgerStore(
             null -> Unit
         }
         val category = if (kind == TxKind.Spend) CategoryRules.categoryFor(payee, payeeRules) else null
-        batch += Tx(id, payee, account.shortLabel, sms.at, out.amountPaise, kind, category, sms.body, note, accountKey = account.key, upiRef = out.upiRef)
+        batch += Tx(id, payee, account.shortLabel, sms.at, out.amountPaise, kind, category, sms.body, note, accountKey = account.key, upiRef = out.upiRef, originalCredit = moneyIn, repaymentPaise = repayment)
         // §11/§15: a new payee is asked once; older imports don't flood the queue.
         if (kind == TxKind.Spend && category == null && Duration.between(sms.at, clock()).toDays() <= NEW_PAYEE_DAYS &&
             needs.none { (it as? NeedsItem.NewPayee)?.payee?.let(CategoryRules::payeeKey) == CategoryRules.payeeKey(payee) }

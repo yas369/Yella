@@ -32,6 +32,8 @@ data class TxEntity(
     val accountKey: String? = null,
     /** UPI reference from the SMS (added in v2). */
     val upiRef: String? = null,
+    val repaymentPaise: Long? = null,
+    val originalCredit: Boolean? = null,
 )
 
 /** One event in a person's lent history; [seq] keeps their order. */
@@ -186,10 +188,10 @@ interface LedgerDao {
         TxEntity::class, LentEventEntity::class, PayeeRuleEntity::class,
         AccountEntity::class, SenderEntity::class, TemplateEntity::class, ProcessedSmsEntity::class, NeedEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
     // Additive only: v1 installs keep every manual entry. Never use destructive fallback.
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class LedgerDatabase : RoomDatabase() {
     abstract fun dao(): LedgerDao
