@@ -151,6 +151,7 @@ internal fun LedgerStore.act(notifier: Notifier, action: LedgerStore.() -> Strin
 internal fun NeedsRoute(store: LedgerStore, notifier: Notifier, sheets: SheetState, onBack: () -> Unit) {
     NeedsYouScreen(
         items = store.needsNewestFirst,
+        isOlder = store::isOlderNeed,
         categories = store.categories,
         onBack = onBack,
         actions = object : NeedsActions {
@@ -161,6 +162,7 @@ internal fun NeedsRoute(store: LedgerStore, notifier: Notifier, sheets: SheetSta
             override fun tag(item: NeedsItem, category: Category) = store.act(notifier) { tagPayee(item, category.id) }
             override fun lent(item: NeedsItem.NewPayee) = store.act(notifier) { lentFromNeeds(item) }
             override fun skip(item: NeedsItem) = store.act(notifier) { skip(item) }
+            override fun skipOlder() = store.act(notifier) { skipOlderNeeds() }
             override fun newAccount(item: NeedsItem.NewAccount, mine: Boolean) = store.act(notifier) { answerNewAccount(item, mine) }
         },
         untaggedCount = store::untaggedCount,

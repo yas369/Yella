@@ -5,6 +5,20 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import com.smsledger.ui.theme.Radius
+import com.smsledger.ui.components.Emphasis
+import com.smsledger.ui.components.BigChoice
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,6 +57,7 @@ import com.smsledger.ui.theme.Space
 @Composable
 fun NeedsYouScreen(
     items: List<NeedsItem>,
+    isOlder: (NeedsItem) -> Boolean,
     categories: List<Category>,
     onBack: () -> Unit,
     actions: NeedsActions,
@@ -71,36 +86,76 @@ fun NeedsYouScreen(
             )
         },
     ) { padding ->
-        if (items.isEmpty()) {
-            Text(
-                "Nothing to review.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = c.textSecondary,
-                modifier = Modifier.padding(padding).padding(horizontal = Space.Gutter, vertical = Space.L),
-            )
-            return@Scaffold
-        }
+        // One card at a time, newest message first. Anything over two months old waits in an Older
+        // pile that can be cleared in one tap or worked through when there is time.
+        var includeOlder by rememberSaveable { mutableStateOf(false) }
+        val recent = items.filterNot(isOlder)
+        val older = items.filter(isOlder)
+        val queue = if (includeOlder) items else recent
+        val current = queue.firstOrNull()
         val motion = MaterialTheme.motionScheme
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = Space.Gutter, end = Space.Gutter,
-                top = padding.calculateTopPadding() + Space.S,
-                bottom = padding.calculateBottomPadding() + Space.XXL,
-            ),
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = Space.Gutter, end = Space.Gutter,
+                    top = padding.calculateTopPadding() + Space.S,
+                    bottom = padding.calculateBottomPadding() + Space.XXL,
+                ),
             verticalArrangement = Arrangement.spacedBy(Space.M),
         ) {
-            items(items, key = { it.id }) { item ->
-                SwipeToSkip(
-                    onSkip = { actions.skip(item) },
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = motion.defaultEffectsSpec(),
-                        placementSpec = motion.defaultSpatialSpec(),
-                        fadeOutSpec = motion.fastEffectsSpec(),
-                    ),
-                ) {
-                    NeedsCard(item, categories, actions, untaggedCount)
+            when {
+                current != null -> {
+                    Text(
+                        "${queue.size} left · newest first",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textSecondary,
+                        modifier = Modifier.padding(horizontal = Space.S),
+                    )
+                    AnimatedContent(
+                        current.id,
+                        transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
+                        label = "reviewCard",
+                    ) { id ->
+                        val item = queue.firstOrNull { it.id == id } ?: current
+                        SwipeToSkip(onSkip = { actions.skip(item) }) {
+                            NeedsCard(item, categories, actions, untaggedCount)
+                        }
+                    }
+                    Text(
+                        "Skip for now",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = c.textSecondary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { actions.skip(current) }
+                            .padding(vertical = Space.M),
+                        textAlign = TextAlign.Center,
+                    )
                 }
+                older.isNotEmpty() -> {
+                    Column(
+                        Modifier.fillMaxWidth().background(c.surface, Radius.Card).padding(Space.L),
+                        verticalArrangement = Arrangement.spacedBy(Space.S),
+                    ) {
+                        Text("Older", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                        Text("${older.size} older ${if (older.size == 1) "item" else "items"}", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "These come from messages more than two months old. Skipping them keeps your ledger as it is; you can still add anything by hand.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.textSecondary,
+                        )
+                        BigChoice("Skip all older", { actions.skipOlder() }, emphasis = Emphasis.Primary)
+                        BigChoice("Review them one by one", { includeOlder = true })
+                    }
+                }
+                else -> Text(
+                    "Nothing to review.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = c.textSecondary,
+                    modifier = Modifier.padding(horizontal = Space.S, vertical = Space.L),
+                )
             }
         }
     }

@@ -146,6 +146,24 @@ class SmsCaptureTest {
     }
 
     @Test
+    fun `messages older than two months wait in the Older pile and can be skipped together`() {
+        val s = store().setUp()
+        s.ingestScan(
+            listOf(
+                sms("JD-CUBANK", "A/c XX1234: outflow of 100.00 noted towards 829341027731", now.minusDays(120)),
+                sms("JD-CUBANK", "A/c XX1234: outflow of 200.00 noted towards 829341027732", now.minusHours(3)),
+            ),
+            newestMillis = 8,
+        )
+        val cards = s.needs.filterIsInstance<NeedsItem.Unreadable>()
+        assertEquals(1, cards.count { s.isOlderNeed(it) })
+        s.skipOlderNeeds()
+        val left = s.needs.filterIsInstance<NeedsItem.Unreadable>()
+        assertEquals(1, left.size)
+        assertFalse(s.isOlderNeed(left.single()))
+    }
+
+    @Test
     fun `teaching all like this reads the waiting messages with the same wording (spec 7)`() {
         val s = store().setUp()
         s.ingestScan(

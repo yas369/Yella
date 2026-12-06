@@ -65,6 +65,9 @@ private const val NEW_PAYEE_DAYS = 30L
 /** This many untagged payments to one payee become one "Tag in one go" card (§15.5). */
 private const val BULK_MIN = 3
 
+/** To review shows the last this-many days first; anything older waits in an "Older" pile. */
+private const val NEEDS_RECENT_DAYS = 60L
+
 /** Messages read per step of a first import, between pauses that let the screen draw. */
 private const val IMPORT_CHUNK = 250
 
@@ -117,16 +120,26 @@ class LedgerStore(
      * stored order is untouched.
      */
     val needsNewestFirst: List<NeedsItem>
-        get() = needs.sortedWith(compareByDescending<NeedsItem> { needTime(it) }.thenByDescending { it.id })
+        get() = needs.sortedWith(compareByDescending<NeedsItem> { needTime(it) ?: LocalDateTime.MIN }.thenByDescending { it.id })
 
-    private fun needTime(item: NeedsItem): LocalDateTime = when (item) {
+    private fun needTime(item: NeedsItem): LocalDateTime? = when (item) {
         is NeedsItem.Unreadable -> item.at
         is NeedsItem.WhichAccount -> item.at
         is NeedsItem.NewAccount -> item.at
         is NeedsItem.NewPayee -> transactions.firstOrNull { it.id == item.txId }?.at
         is NeedsItem.PossibleTransfer -> transactions.filter { it.id == item.outTxId || it.id == item.inTxId }.maxOfOrNull { it.at }
         is NeedsItem.Bulk -> transactions.filter { CategoryRules.payeeKey(it.payee) == CategoryRules.payeeKey(item.payee) }.maxOfOrNull { it.at }
-    } ?: LocalDateTime.MIN
+    }
+
+    /** True for a card whose message is more than [NEEDS_RECENT_DAYS] days old. Cards with no known time count as recent. */
+    fun isOlderNeed(item: NeedsItem): Boolean = needTime(item)?.toLocalDate()?.isBefore(today.minusDays(NEEDS_RECENT_DAYS)) ?: false
+
+    /** "Skip all older": clears the Older pile in one go. Undo brings it back. */
+    fun skipOlderNeeds(): String = write {
+        val old = needs.filter { isOlderNeed(it) }
+        needs.removeAll(old.toSet())
+        "Skipped ${old.size} older ${if (old.size == 1) "item" else "items"}"
+    }
 
     /** Automatic mode (§2): SMS capture on. */
     var automatic by mutableStateOf(false)

@@ -130,6 +130,7 @@ interface NeedsActions {
     fun tag(item: NeedsItem, category: Category)
     fun lent(item: NeedsItem.NewPayee)
     fun skip(item: NeedsItem)
+    fun skipOlder()
     fun newAccount(item: NeedsItem.NewAccount, mine: Boolean)
 }
 
