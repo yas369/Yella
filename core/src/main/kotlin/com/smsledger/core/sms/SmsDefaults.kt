@@ -23,6 +23,16 @@ object SmsDefaults {
      * is never counted at all (§8.6), so the bar only has to keep out one-off misreads.
      */
     const val ACCOUNT_MIN_MESSAGES = 3
+
+    /**
+     * After first setup, an account the user has not answered about is put to them ("New account
+     * found") only once this many messages name it, and only one such card waits at a time. Higher
+     * than [ACCOUNT_MIN_MESSAGES] on purpose: the first run is quick, later surprises must earn a card.
+     */
+    const val NEW_ACCOUNT_MIN_MESSAGES = 10
+
+    /** An account with no transaction for this many months is listed under "Inactive accounts". Display only: it is still read and counted. */
+    const val INACTIVE_AFTER_MONTHS = 6L
     const val FEE_CAP_PAISE = 5_000L
     const val FEE_PERCENT = 2L
 

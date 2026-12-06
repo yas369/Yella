@@ -16,6 +16,8 @@ data class LedgerEntry(
     val categoryId: String? = null,
     /** User marked it "not a transaction" (§10): kept for history, never counted. */
     val excluded: Boolean = false,
+    /** Account label the row came from ("HDFC ••4821", "Manual"); null when unknown. Only the insights use it. */
+    val account: String? = null,
 )
 
 /** Totals from spec §9 and §12. */

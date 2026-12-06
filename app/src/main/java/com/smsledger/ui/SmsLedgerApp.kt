@@ -17,9 +17,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.Icon
@@ -69,6 +71,7 @@ import kotlinx.coroutines.launch
 
 enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
     Today("Today", Icons.Outlined.Today, Icons.Filled.Today),
+    Insights("Insights", Icons.Outlined.BarChart, Icons.Filled.BarChart),
     History("History", Icons.AutoMirrored.Outlined.ReceiptLong, Icons.AutoMirrored.Filled.ReceiptLong),
     Settings("Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
 }
@@ -151,7 +154,7 @@ fun SmsLedgerApp(store: LedgerStore) {
             CaptureSetupFlow(store, onFinished = { overlay = Overlay.None })
         }
         Overlay.Accounts -> Box(Modifier.fillMaxSize()) {
-            AccountsScreen(store.accounts, onBack = { overlay = Overlay.None }) { account, mine -> store.act(notifier) { setAccountMine(account, mine) } }
+            AccountsScreen(store.accounts, store.today, store::lastActivity, onBack = { overlay = Overlay.None }) { account, mine -> store.act(notifier) { setAccountMine(account, mine) } }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
         Overlay.Templates -> Box(Modifier.fillMaxSize()) {
@@ -189,6 +192,7 @@ fun SmsLedgerApp(store: LedgerStore) {
         ) { padding ->
             when (tab) {
                 Tab.Today -> TodayRoute(store, sheets, todayList, padding, onOpen = { overlay = it }, onHistory = { tab = Tab.History })
+                Tab.Insights -> InsightsRoute(store, padding)
                 Tab.History -> HistoryRoute(store, sheets, padding)
                 Tab.Settings -> SettingsRoute(store, notifier, sheets, padding, onOpen = { overlay = it })
             }

@@ -27,6 +27,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.remember
 import com.smsledger.notify.LedgerNotifications
 import com.smsledger.ui.history.HistoryScreen
+import com.smsledger.ui.insights.InsightsScreen
+import com.smsledger.ui.insights.InsightsState
 import com.smsledger.ui.model.Category
 import com.smsledger.ui.model.NeedsItem
 import com.smsledger.ui.needs.NeedsActions
@@ -40,6 +42,8 @@ import com.smsledger.ui.sheets.EditSheet
 import com.smsledger.ui.sheets.LimitSheet
 import com.smsledger.ui.today.TodayScreen
 import com.smsledger.ui.today.TodayState
+import java.time.format.TextStyle
+import java.util.Locale
 
 /** Which sheet is open. Sheets float over every route, so their state lives above them. */
 @Stable
@@ -230,4 +234,15 @@ private fun requestPinWidget(context: Context): Boolean {
     val manager = AppWidgetManager.getInstance(context)
     if (!manager.isRequestPinAppWidgetSupported) return false
     return manager.requestPinAppWidget(ComponentName(context, LedgerWidgetReceiver::class.java), null, null)
+}
+
+@Composable
+internal fun InsightsRoute(store: LedgerStore, padding: PaddingValues) {
+    // Recomputed whenever the ledger changes: reading store state inside the call subscribes to it.
+    val state = InsightsState(
+        snapshot = store.insights(),
+        limitPaise = store.limitPaise,
+        monthName = store.today.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH),
+    )
+    InsightsScreen(state, categoryName = { id -> store.category(id)?.name ?: "Uncategorised" }, contentPadding = padding)
 }

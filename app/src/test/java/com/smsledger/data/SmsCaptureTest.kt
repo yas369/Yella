@@ -11,6 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** In-memory disk that keeps everything, including processed keys, like Room does. */
@@ -99,6 +100,23 @@ class SmsCaptureTest {
     }
 
     @Test
+    fun `skipping or marking a review card not-a-transaction survives a restart`() {
+        val s = store().setUp()
+        s.ingestScan(
+            listOf(
+                sms("JD-CUBANK", "A/c XX1234: outflow of 2000.00 noted towards 829341027731"),
+                sms("JD-CUBANK", "A/c XX1234: movement of 75.50 recorded ref 129341027700"),
+            ),
+            newestMillis = 6,
+        )
+        val cards = s.needs.filterIsInstance<NeedsItem.Unreadable>()
+        assertEquals(2, cards.size)
+        s.skip(cards[0])
+        s.notATransaction(cards[1])
+        assertEquals(0, store().needs.size)
+    }
+
+    @Test
     fun `teaching all like this reads the waiting messages with the same wording (spec 7)`() {
         val s = store().setUp()
         s.ingestScan(
@@ -132,7 +150,7 @@ class SmsCaptureTest {
     @Test
     fun `a new account is asked about only after enough messages name it, then all of them are read`() {
         val s = store().setUp()
-        val n = SmsDefaults.ACCOUNT_MIN_MESSAGES
+        val n = SmsDefaults.NEW_ACCOUNT_MIN_MESSAGES
         val messages = (1..n).map { i -> sms("HDFCBK", "Rs ${100 + i} debited from a/c XX5555 at SHOP $i", now.minusMinutes(60L - i)) }
         s.ingestScan(messages.take(n - 1), newestMillis = 8)
         assertTrue(s.needs.none { it is NeedsItem.NewAccount })
@@ -149,12 +167,35 @@ class SmsCaptureTest {
 
     @Test
     fun `how often an unknown account was seen survives a restart`() {
-        val n = SmsDefaults.ACCOUNT_MIN_MESSAGES
+        val n = SmsDefaults.NEW_ACCOUNT_MIN_MESSAGES
         val messages = (1..n).map { i -> sms("HDFCBK", "Rs ${100 + i} debited from a/c XX5555 at SHOP $i", now.minusMinutes(60L - i)) }
         store().setUp().ingestScan(messages.take(n - 1), newestMillis = 8)
         val reopened = store()
         reopened.ingestScan(messages.drop(n - 1), newestMillis = 9)
         assertEquals(1, reopened.needs.count { it is NeedsItem.NewAccount })
+    }
+
+    @Test
+    fun `an account's last activity is the date of its newest transaction`() {
+        val s = store().setUp()
+        assertEquals(LocalDate.of(2026, 10, 24), s.lastActivity(Account("HDFCBK", "4821")))
+        assertEquals(null, s.lastActivity(Account("HDFCBK", "0000")))
+    }
+
+    @Test
+    fun `only one new-account card waits at a time, the next is asked after the first is answered`() {
+        val s = store().setUp()
+        val n = SmsDefaults.NEW_ACCOUNT_MIN_MESSAGES
+        fun burst(digits: String, startMinutes: Long) =
+            (1..n).map { i -> sms("HDFCBK", "Rs ${100 + i} debited from a/c XX$digits at SHOP $i", now.minusMinutes(startMinutes - i)) }
+        val first = burst("5555", 200)
+        val second = burst("6666", 150)
+        s.ingestScan(first + second, newestMillis = 8)
+        val card = s.needs.filterIsInstance<NeedsItem.NewAccount>().single()
+        assertEquals("HDFCBK|5555", card.accountKey)
+        s.answerNewAccount(card, mine = false)
+        s.ingestScan(first + second, newestMillis = 9)
+        assertEquals("HDFCBK|6666", s.needs.filterIsInstance<NeedsItem.NewAccount>().single().accountKey)
     }
 
     @Test
