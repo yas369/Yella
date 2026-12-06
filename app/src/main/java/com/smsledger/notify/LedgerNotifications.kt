@@ -33,6 +33,7 @@ object LedgerNotifications {
 
     /** Posts whatever is due now. Safe to call after every scan or change. */
     fun postDue(context: Context, store: LedgerStore) {
+        if (com.smsledger.DeviceLock.enabled(context)) return
         val alerts = store.dueLimitAlerts()
         val lent = store.lentReminderDue()
         if (!permitted(context)) return

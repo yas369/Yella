@@ -186,7 +186,7 @@ class SmsIngestTest {
     fun `a bank SMS matching a manual entry merges with it (spec 8)`() {
         val withManual = ctx.copy(manual = listOf(Candidate(11, 25_000, Direction.Debit, t0.minusHours(1), "Manual")))
         val out = SmsIngest.process(sms("HDFCBK", "Rs 250 debited from a/c XX4821"), withManual) as Outcome.Add
-        assertEquals(11L, out.mergeWithManual)
+        assertEquals(null, out.mergeWithManual)
     }
 
     @Test

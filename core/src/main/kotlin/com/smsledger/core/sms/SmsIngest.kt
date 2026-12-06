@@ -163,7 +163,7 @@ object SmsIngest {
                     candidates.size == 1 && match.candidates.all { it in ctx.mine } ->
                         if (parsed == null) Outcome.Unreadable(candidates.single()) else add(sms, candidates.single(), parsed, ctx)
                     parsed == null -> Outcome.Unreadable(null)
-                    else -> ask(brand, digits, match.candidates.map(ctx::canonical).distinct(), parsed)
+                    else -> ask(brand, digits, candidates, parsed)
                 }
             }
             AccountMatch.Unknown -> if (parsed == null) Outcome.Skip(SkipReason.NoAccount) else Outcome.NewAccount(Account(brand, digits))
@@ -191,11 +191,17 @@ object SmsIngest {
     private fun similar(key: String, templates: Map<String, LearnedTemplate>): LearnedTemplate? {
         val words = key.lowercase().split(' ')
         val slots = Templatizer.slots(key)
-        return templates.values
+        val scored = templates.values
             .filter { Templatizer.slots(it.key) == slots }
             .map { it to overlap(words, it.key.lowercase().split(' ')) }
             .filter { it.second >= SmsDefaults.TEMPLATE_OVERLAP }
-            .maxByOrNull { it.second }?.first
+            .sortedByDescending { it.second }
+        val best = scored.firstOrNull() ?: return null
+        val conflicts = scored.drop(1).takeWhile { best.second - it.second < 0.05 }.any {
+            val a = it.first
+            a.isTransaction != best.first.isTransaction || a.moneyIn != best.first.moneyIn || a.amountIndex != best.first.amountIndex
+        }
+        return if (conflicts) null else best.first
     }
 
     /** Words in common, counting repeats, over the longer word list. */
@@ -216,7 +222,7 @@ object SmsIngest {
         Outcome.AskAccount(brand, digits, candidates, p.amountPaise, p.direction, p.counterparty, p.upiRef)
 
     private fun add(sms: RawSms, account: Account, p: ParseResult.Parsed, ctx: IngestContext): Outcome {
-        val me = Candidate(-1, p.amountPaise, p.direction, sms.at, account.key, p.upiRef)
+        val me = Candidate(-1, p.amountPaise, p.direction, sms.at, account.key, p.upiRef, payee = p.counterparty)
         if (DuplicateAlert.isDuplicate(me, ctx.recent)) return Outcome.Skip(SkipReason.Duplicate)
         val merge = ManualMerger.match(me, ctx.manual)
         val transfer = if (merge == null) TransferPairer.find(me, ctx.recent) else null

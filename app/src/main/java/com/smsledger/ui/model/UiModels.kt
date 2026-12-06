@@ -28,7 +28,17 @@ data class Tx(
     val accountKey: String? = null,
     /** UPI reference from the SMS, used to match merchant labels (§8). */
     val upiRef: String? = null,
+    val repaymentPaise: Long? = null,
+    val originalCredit: Boolean? = null,
 ) {
+    val incomePaise: Long? get() = when {
+        excluded || kind != TxKind.Income -> 0L
+        repaymentPaise != null -> (amountPaise - repaymentPaise).coerceAtLeast(0)
+        note == "Repaid" -> 0L
+        note.startsWith("Repaid") -> null // Older mixed payments have no recorded split.
+        else -> amountPaise
+    }
+
     val date: LocalDate get() = at.toLocalDate()
 
     /** "9:12 am" */

@@ -8,6 +8,11 @@ import org.junit.Test
 /** Synthetic messages in common Indian bank formats. Accuracy on real SMS is unmeasured until the corpus run (T2–T4). */
 class TransactionParserTest {
 
+    @Test fun conditionalFailureHelpDoesNotHideCompletedDebit() {
+        assertEquals(25000L,parsed("Rs 250 debited from your account XX1234. If this payment failed contact us.").amountPaise)
+        assertEquals(SkipReason.NotCompleted,skipped("Your payment of Rs 250 failed. Amount not debited."))
+    }
+
     private fun parsed(body: String) = TransactionParser.parse(body) as ParseResult.Parsed
 
     private fun skipped(body: String) = (TransactionParser.parse(body) as ParseResult.Skipped).reason

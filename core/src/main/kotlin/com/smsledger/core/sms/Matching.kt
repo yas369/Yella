@@ -13,6 +13,7 @@ data class Candidate(
     val upiRef: String? = null,
     /** Already one half of a self-transfer: never paired again (§12), still checked for duplicate alerts (§11.2). */
     val linked: Boolean = false,
+    val payee: String? = null,
 )
 
 /** A merchant / payment-app SMS: it may label a transaction, never adds money (§8). */
@@ -23,7 +24,7 @@ private fun minutesBetween(a: LocalDateTime, b: LocalDateTime) = Duration.betwee
 /** §8.2: UPI reference first; otherwise same amount + direction within ±30 min, nearest wins. */
 object LabelMatcher {
     fun match(label: LabelSms, candidates: List<Candidate>): Long? {
-        if (label.upiRef != null) candidates.firstOrNull { it.upiRef == label.upiRef }?.let { return it.id }
+        if (label.upiRef != null) candidates.firstOrNull { it.upiRef == label.upiRef && it.amountPaise == label.amountPaise && it.direction == label.direction }?.let { return it.id }
         return candidates
             .filter { !it.linked && (it.upiRef == null || label.upiRef == null) }
             .filter { it.amountPaise == label.amountPaise && it.direction == label.direction }
@@ -51,7 +52,8 @@ object TransferPairer {
                 val fee = debit.amountPaise - credit.amountPaise
                 fee >= 0 && fee <= SmsDefaults.feeTolerance(debit.amountPaise)
             }
-            .minByOrNull { minutesBetween(it.at, tx.at) } ?: return null
+            .minWithOrNull(compareBy<Candidate> { !(tx.upiRef != null && it.upiRef == tx.upiRef && it.amountPaise == tx.amountPaise) }
+                .thenBy { minutesBetween(it.at, tx.at) }) ?: return null
         val auto = tx.upiRef != null && tx.upiRef == other.upiRef && tx.amountPaise == other.amountPaise
         return Pairing(other.id, if (auto) Confidence.Auto else Confidence.Possible)
     }
@@ -70,5 +72,5 @@ object ManualMerger {
     fun match(sms: Candidate, manual: List<Candidate>): Long? = manual
         .filter { it.amountPaise == sms.amountPaise && it.direction == sms.direction }
         .filter { minutesBetween(it.at, sms.at) <= SmsDefaults.MANUAL_MERGE_HOURS * 60 }
-        .minByOrNull { minutesBetween(it.at, sms.at) }?.id
+        .singleOrNull { !sms.payee.isNullOrBlank() && sms.payee.trim().equals(it.payee?.trim(), ignoreCase = true) }?.id
 }

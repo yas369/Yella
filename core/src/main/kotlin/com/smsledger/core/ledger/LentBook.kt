@@ -68,6 +68,14 @@ data class LentBook(private val debts: Map<String, Debt> = emptyMap()) {
         return copy(debts = debts + (key(person) to updated)) to (amountPaise - applied)
     }
 
+    fun cancelRepayment(person: String, amountPaise: Long, date: LocalDate): LentBook {
+        val existing = debt(person) ?: return this
+        val index = existing.events.indexOfLast { it.kind == LentEventKind.Repaid && it.date == date && it.amountPaise == amountPaise }
+        if (index < 0) return this
+        val events = existing.events.toMutableList().also { it.removeAt(index) }
+        return copy(debts = debts + (key(person) to existing.copy(events = events)))
+    }
+
     fun writeOff(person: String, date: LocalDate): LentBook {
         val existing = debt(person) ?: return this
         val updated = existing.copy(events = existing.events + LentEvent(LentEventKind.WrittenOff, existing.outstandingPaise, date))

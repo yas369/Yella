@@ -1,6 +1,8 @@
 package com.smsledger.data
 
 import android.content.Context
+import androidx.room.withTransaction
+import kotlinx.coroutines.channels.Channel
 import com.smsledger.core.ledger.Debt
 import com.smsledger.core.ledger.LentBook
 import com.smsledger.core.ledger.LentEvent
@@ -71,6 +73,8 @@ data class Prefs(
     val aliases: Set<String> = emptySet(),
     /** Pairs of account keys the user said are different accounts. */
     val differentPairs: Set<String> = emptySet(),
+    val monthlyBudget: Long = 0,
+    val retryFrom: Long = Long.MAX_VALUE,
 )
 
 /** Pre-filled in the first-run limit field; the user confirms or changes it. */
@@ -85,6 +89,10 @@ interface LedgerDisk {
     fun markProcessed(keys: Collection<String>) {}
     /** Writes what changed between [before] and [after], in call order, off the main thread. */
     fun save(before: LedgerData, after: LedgerData)
+    fun saveIngest(before: LedgerData, after: LedgerData, keys: Collection<String>) {
+        save(before, after)
+        markProcessed(keys)
+    }
     fun savePrefs(prefs: Prefs)
     /** Erases every entry and setting. */
     fun clear()
@@ -99,14 +107,18 @@ internal fun txChanges(before: List<Tx>, after: List<Tx>): Pair<List<Tx>, List<L
 }
 
 class RoomLedgerDisk(context: Context) : LedgerDisk {
-    private val dao = LedgerDatabase.open(context).dao()
+    private val db by lazy { LedgerDatabase.open(context) }
+    private val dao get() = db.dao()
     private val prefs = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
     // One writer, so saves land in the order they were made. Lives as long as the process.
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val writer = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val writes = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    init { writer.launch { for (operation in writes) operation() } }
+    private fun enqueue(operation: suspend () -> Unit) { writes.trySend(operation).getOrThrow() }
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
-    override suspend fun load(): Pair<LedgerData, Prefs> {
+    override suspend fun load(): Pair<LedgerData, Prefs> = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val data = LedgerData(
             transactions = dao.transactions().map { it.toTx() },
             lentBook = LentBook.of(
@@ -139,9 +151,11 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
             notDaily = prefs.getString(KEY_NOT_DAILY, null),
             sightings = prefs.getStringSet(KEY_SIGHTINGS, null)?.toSet().orEmpty(),
             aliases = prefs.getStringSet(KEY_ALIASES, null)?.toSet().orEmpty(),
+            retryFrom = prefs.getLong("retry_from", Long.MAX_VALUE),
+            monthlyBudget = prefs.getLong("monthly_budget",0),
             differentPairs = prefs.getStringSet(KEY_DIFFERENT, null)?.toSet().orEmpty(),
         )
-        return data to settings
+        data to settings
     }
 
     override suspend fun processedKeys(): Set<String> = dao.processedKeys().toHashSet()
@@ -149,11 +163,14 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
     override fun markProcessed(keys: Collection<String>) {
         if (keys.isEmpty()) return
         val rows = keys.map { ProcessedSmsEntity(it) }
-        writer.launch { dao.insertProcessed(rows) }
+        enqueue { dao.insertProcessed(rows) }
     }
 
-    override fun save(before: LedgerData, after: LedgerData) {
-        if (before == after) return
+    override fun save(before: LedgerData, after: LedgerData) = saveIngest(before, after, emptyList())
+
+    override fun saveIngest(before: LedgerData, after: LedgerData, keys: Collection<String>) {
+        if (before == after && keys.isEmpty()) return
+        val processed = keys.map(::ProcessedSmsEntity)
         val (changed, deleted) = txChanges(before.transactions, after.transactions)
         val lent = if (before.lentBook != after.lentBook) {
             after.lentBook.all.flatMap { debt ->
@@ -174,17 +191,19 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
             null
         }
         val needs = if (b.needs != a.needs) a.needs.map { it.toEntity() } else null
-        writer.launch {
+        enqueue { db.withTransaction {
             dao.save(rows, deleted, lent, rules)
-            if (accounts != null || senders != null || templates != null || needs != null) {
-                dao.saveSms(accounts, senders, templates, needs, emptyList())
+            if (accounts != null || senders != null || templates != null || needs != null || processed.isNotEmpty()) {
+                dao.saveSms(accounts, senders, templates, needs, processed)
             }
-        }
+        } }
     }
 
-    override fun savePrefs(prefs: Prefs) {
+    override fun savePrefs(prefs: Prefs) = enqueue {
         this.prefs.edit()
             .putBoolean(KEY_ONBOARDED, prefs.onboarded)
+            .putLong("retry_from",prefs.retryFrom)
+            .putLong("monthly_budget",prefs.monthlyBudget)
             .putLong(KEY_LIMIT, prefs.limitPaise)
             .putInt(KEY_DARK, when (prefs.darkOverride) { null -> -1; false -> 0; true -> 1 })
             .putBoolean(KEY_AUTOMATIC, prefs.automatic)
@@ -198,12 +217,48 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
             .putStringSet(KEY_SIGHTINGS, prefs.sightings)
             .putStringSet(KEY_ALIASES, prefs.aliases)
             .putStringSet(KEY_DIFFERENT, prefs.differentPairs)
-            .apply()
+            .commit().also { check(it) }
     }
 
+    private suspend fun <T> queued(block: suspend () -> T): T {
+        val reply = kotlinx.coroutines.CompletableDeferred<T>()
+        enqueue { try { reply.complete(block()) } catch (e: Exception) { reply.completeExceptionally(e) } }
+        return reply.await()
+    }
+    suspend fun flush() = queued { Unit }
+
+    suspend fun backup(): org.json.JSONObject = queued {
+        val options = org.json.JSONObject()
+        prefs.all.forEach { (key,value) -> options.put(key, when (value) {
+            is Set<*> -> org.json.JSONArray(value.toList())
+            else -> value
+        }) }
+        org.json.JSONObject().put("rows",db.withTransaction { LedgerArchive.capture(db.openHelper.writableDatabase) }).put("settings",options)
+    }
+
+    suspend fun restoreEmpty(archive: org.json.JSONObject) = queued {
+        val options = archive.getJSONObject("settings")
+        val edit = prefs.edit()
+        options.keys().forEach { key -> when (key) {
+            KEY_DARK -> edit.putInt(key,options.getInt(key))
+            "retry_from", "monthly_budget", KEY_LIMIT, KEY_ALERT_DAY, KEY_LAST_SCAN -> edit.putLong(key,options.getLong(key))
+            KEY_ONBOARDED, KEY_LIMIT_ALERTS, KEY_LENT_REMINDER -> edit.putBoolean(key,options.getBoolean(key))
+            KEY_ALERTS_SENT, KEY_LENT_MONTH, KEY_NOT_DAILY -> edit.putString(key,options.getString(key))
+            KEY_SIGHTINGS, KEY_ALIASES, KEY_DIFFERENT -> {
+                val a = options.getJSONArray(key)
+                edit.putStringSet(key,(0 until a.length()).map { a.getString(it) }.toSet())
+            }
+        } }
+        db.withTransaction {
+            check(dao.transactions().isEmpty() && dao.accounts().isEmpty() && dao.lentEvents().isEmpty()
+                && dao.needs().isEmpty() && dao.templates().isEmpty() && dao.processedKeys().isEmpty()
+                && dao.payeeRules().isEmpty() && dao.senders().isEmpty()) { "Restore requires an empty ledger" }
+            LedgerArchive.restore(db.openHelper.writableDatabase,archive.getJSONObject("rows"))
+            check(edit.putBoolean(KEY_AUTOMATIC,false).commit())
+        }
+    }
     override fun clear() {
-        prefs.edit().clear().apply()
-        writer.launch { dao.clearAll() }
+        enqueue { dao.clearAll(); check(prefs.edit().clear().commit()) }
     }
 
     private fun TxEntity.toTx() = Tx(
@@ -219,6 +274,8 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
         excluded = excluded,
         accountKey = accountKey,
         upiRef = upiRef,
+        originalCredit = originalCredit,
+        repaymentPaise = repaymentPaise,
     )
 
     private fun millis(at: LocalDateTime) = at.atZone(zone).toInstant().toEpochMilli()
@@ -262,6 +319,8 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
         excluded = excluded,
         accountKey = accountKey,
         upiRef = upiRef,
+        originalCredit = originalCredit,
+        repaymentPaise = repaymentPaise,
     )
 
     private companion object {
