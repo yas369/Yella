@@ -18,6 +18,16 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: ./gradlew :core:test :tools:corpus:test testOfflineDebugUnitTest testSmsDebugUnitTest assembleOfflineDebug assembleSmsDebug
+      - name: Check merged APK permissions
+        shell: bash
+        run: |
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          for flavor in offline sms; do
+            apk="app/build/outputs/apk/$flavor/debug/app-$flavor-debug.apk"
+            permissions=$("$analyzer" manifest permissions "$apk")
+            if grep -Fxq 'android.permission.INTERNET' <<<"$permissions"; then exit 1; fi
+            if [[ "$flavor" == offline ]] && grep -Eq 'android.permission.(READ|RECEIVE)_SMS' <<<"$permissions"; then exit 1; fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: room-schema

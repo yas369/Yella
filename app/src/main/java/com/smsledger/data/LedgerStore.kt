@@ -461,12 +461,32 @@ class LedgerStore(
         "${name?.name} for $scope$note"
     }
 
+    private fun changeTrackedRow(old: Tx, replacement: Tx): Tx {
+        if (!old.excluded && old.kind == TxKind.Lent)
+            lentBook = lentBook.cancelLend(old.payee,old.amountPaise)
+        val oldRepayment = old.repaymentPaise ?: if (old.note == "Repaid") old.amountPaise else 0L
+        if (!old.excluded && old.kind == TxKind.Income && oldRepayment > 0)
+            lentBook = lentBook.cancelRepayment(old.payee,oldRepayment,old.date)
+        if (!replacement.excluded && replacement.kind == TxKind.Lent)
+            lentBook = lentBook.lend(replacement.payee,replacement.amountPaise,replacement.date)
+        if (!replacement.excluded && replacement.kind == TxKind.Income) {
+            val (book,income) = lentBook.repay(replacement.payee,replacement.amountPaise,replacement.date)
+            lentBook = book
+            val repaid = replacement.amountPaise - income
+            val note = when {
+                repaid == 0L -> replacement.note.takeUnless { it.startsWith("Repaid") }.orEmpty()
+                income == 0L -> "Repaid"
+                else -> "Repaid ${formatRupees(repaid)} + income ${formatRupees(income)}"
+            }
+            return replacement.copy(note = note,repaymentPaise = repaid)
+        }
+        return replacement.copy(repaymentPaise = 0,note = replacement.note.takeUnless { it.startsWith("Repaid") }.orEmpty())
+    }
+
     /** Lent / self-transfer toggles (§9). Marking lent opens a debt; un-marking removes it. */
     fun setKind(tx: Tx, kind: TxKind): String = write {
         val current = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
-        if (current.kind == TxKind.Lent && kind != TxKind.Lent) lentBook = lentBook.cancelLend(current.payee, current.amountPaise)
-        if (kind == TxKind.Lent && current.kind != TxKind.Lent) lentBook = lentBook.lend(current.payee, current.amountPaise, current.date)
-        replace(current.copy(kind = kind))
+        if (kind != current.kind) replace(changeTrackedRow(current,current.copy(kind = kind)))
         when (kind) {
             TxKind.Lent -> "Lent to ${current.payee} · not counted, added to Owed to you"
             TxKind.Transfer -> "Marked as self-transfer · not counted"
@@ -478,20 +498,15 @@ class LedgerStore(
     fun editDetails(tx: Tx, amountPaise: Long, kind: TxKind, payee: String): String = write {
         val current = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
         val name = payee.trim().ifBlank { current.payee }
-        if (!current.excluded && current.kind == TxKind.Lent) lentBook = lentBook.cancelLend(current.payee, current.amountPaise)
-        if (!current.excluded && kind == TxKind.Lent) lentBook = lentBook.lend(name, amountPaise, current.date)
-        replace(current.copy(amountPaise = amountPaise, kind = kind, payee = name))
+        if (current.amountPaise != amountPaise || current.kind != kind || current.payee != name)
+            replace(changeTrackedRow(current,current.copy(amountPaise = amountPaise, kind = kind, payee = name)))
         "Updated"
     }
 
     /** "Not a transaction" (§10): kept in history, removed from every total. */
     fun setExcluded(tx: Tx, excluded: Boolean): String = write {
         val current = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
-        if (excluded != current.excluded && current.kind == TxKind.Lent) {
-            lentBook = if (excluded) lentBook.cancelLend(current.payee, current.amountPaise)
-                else lentBook.lend(current.payee, current.amountPaise, current.date)
-        }
-        replace(current.copy(excluded = excluded))
+        if (excluded != current.excluded) replace(changeTrackedRow(current,current.copy(excluded = excluded)))
         if (excluded) "Not a transaction · removed from totals" else "Counted again"
     }
 
@@ -572,7 +587,7 @@ class LedgerStore(
     fun resolveTransfer(item: NeedsItem.PossibleTransfer, isTransfer: Boolean): String = write {
         needs.remove(item)
         if (!isTransfer) return@write "Kept as separate payments"
-        transactions.replaceAll { if (it.id == item.outTxId || it.id == item.inTxId) it.copy(kind = TxKind.Transfer) else it }
+        transactions.replaceAll { if (it.id == item.outTxId || it.id == item.inTxId) changeTrackedRow(it,it.copy(kind = TxKind.Transfer)) else it }
         "Paired as self-transfer · not counted"
     }
 
@@ -941,7 +956,7 @@ class LedgerStore(
         var note = ""
         var repayment = 0L
         var kind = if (moneyIn) TxKind.Income else TxKind.Spend
-        if (out.transfer == null && moneyIn && out.counterparty != null && lentBook.outstanding(payee) > 0) {
+        if (out.transfer?.confidence != Confidence.Auto && moneyIn && out.counterparty != null && lentBook.outstanding(payee) > 0) {
             // §9: a repayment from someone who owes you closes the debt instead of counting as income.
             val (book, income) = lentBook.repay(payee, out.amountPaise, sms.at.toLocalDate())
             lentBook = book
@@ -953,7 +968,7 @@ class LedgerStore(
         when (pairing?.confidence) {
             Confidence.Auto -> {
                 kind = TxKind.Transfer
-                update(pairing.otherId, batch) { it.copy(kind = TxKind.Transfer) }
+                update(pairing.otherId, batch) { changeTrackedRow(it,it.copy(kind = TxKind.Transfer)) }
             }
             Confidence.Possible -> {
                 val other = find(pairing.otherId, batch)

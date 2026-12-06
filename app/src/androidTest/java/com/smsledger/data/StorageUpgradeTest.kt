@@ -13,13 +13,26 @@ import java.io.ByteArrayOutputStream
 @RunWith(AndroidJUnit4::class)
 class StorageUpgradeTest {
     @Test fun existingLedgerSurvivesEncryptionAndPortableBackup() = runBlocking {
-        val context = InstrumentationRegistry.getInstrumentation().context
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
         listOf("ledger.db","ledger.secure.db").forEach(context::deleteDatabase)
         context.getSharedPreferences("ledger-key",0).edit().clear().commit()
         val row = TxEntity(1,"Cafe","Manual",1000,12500,"Spend","food",null,"",false)
-        val legacy = Room.databaseBuilder(context,LedgerDatabase::class.java,"ledger.db").build()
-        legacy.dao().upsert(listOf(row))
-        legacy.close()
+        val schema = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("com.smsledger.data.LedgerDatabase/2.json").bufferedReader().use {
+                org.json.JSONObject(it.readText()).getJSONObject("database")
+            }
+        context.openOrCreateDatabase("ledger.db",0,null).use { legacy ->
+            val tables = schema.getJSONArray("entities")
+            for (i in 0 until tables.length()) {
+                val entity = tables.getJSONObject(i)
+                val sql = entity.getString("createSql").replace("\${TABLE_NAME}",entity.getString("tableName"))
+                legacy.execSQL(sql)
+            }
+            val queries = schema.getJSONArray("setupQueries")
+            for (i in 0 until queries.length()) legacy.execSQL(queries.getString(i))
+            legacy.execSQL("INSERT INTO transactions(id,payee,account,atMillis,amountPaise,kind,categoryId,note,excluded) VALUES (1,'Cafe','Manual',1000,12500,'Spend','food','',0)")
+            legacy.version = 2
+        }
         val secure = LedgerDatabase.open(context)
         assertEquals(listOf(row),secure.dao().transactions())
         secure.close()
