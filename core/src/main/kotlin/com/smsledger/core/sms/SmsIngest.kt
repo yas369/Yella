@@ -191,11 +191,17 @@ object SmsIngest {
     private fun similar(key: String, templates: Map<String, LearnedTemplate>): LearnedTemplate? {
         val words = key.lowercase().split(' ')
         val slots = Templatizer.slots(key)
-        return templates.values
+        val scored = templates.values
             .filter { Templatizer.slots(it.key) == slots }
             .map { it to overlap(words, it.key.lowercase().split(' ')) }
             .filter { it.second >= SmsDefaults.TEMPLATE_OVERLAP }
-            .maxByOrNull { it.second }?.first
+            .sortedByDescending { it.second }
+        val best = scored.firstOrNull() ?: return null
+        val conflicts = scored.drop(1).takeWhile { best.second - it.second < 0.05 }.any {
+            val a = it.first
+            a.isTransaction != best.first.isTransaction || a.moneyIn != best.first.moneyIn || a.amountIndex != best.first.amountIndex
+        }
+        return if (conflicts) null else best.first
     }
 
     /** Words in common, counting repeats, over the longer word list. */

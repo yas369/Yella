@@ -94,6 +94,19 @@ internal fun FinanceTools(rows: List<Tx>) {
         if (expanded) Text(remember(rows.toList(),LocalDate.now()) { financeSummary(rows,LocalDate.now()) })
         TextButton(onClick = { csv.launch("Yella-ledger.csv") }) { Text("Export CSV") }
         TextButton(onClick = { xlsx.launch("Yella-ledger.xlsx") }) { Text("Export Excel") }
+        val ledger = (context.applicationContext as com.smsledger.SmsLedgerApplication).store
+        var budgetDialog by rememberSaveable { mutableStateOf(false) }
+        var budgetText by rememberSaveable { mutableStateOf("") }
+        TextButton(onClick = {
+            budgetText = if (ledger.monthlyBudget == 0L) "" else java.math.BigDecimal.valueOf(ledger.monthlyBudget,2).toPlainString()
+            budgetDialog = true
+        }) { Text(if (ledger.monthlyBudget > 0L) "Monthly budget  ${formatRupees(ledger.monthlyBudget)} · remaining ${formatRupees(ledger.monthlyBudget - ledger.monthSpentPaise)}" else "Set monthly budget") }
+        if (budgetDialog) AlertDialog(onDismissRequest={ budgetDialog = false },title={ Text("Monthly budget") },
+            text={ OutlinedTextField(budgetText,{ if (it.matches(Regex("""[0-9]{0,8}(?:\.[0-9]{0,2})?"""))) budgetText = it },label={ Text("Rupees (0 disables)") }) },
+            confirmButton={ TextButton(onClick={
+                ledger.changeMonthlyBudget(budgetText.toBigDecimalOrNull()?.movePointRight(2)?.toLong() ?: 0)
+                budgetDialog = false
+            }) { Text("Save") } })
         ArchiveControls { feedback = it }
         var locked by remember { mutableStateOf(com.smsledger.DeviceLock.enabled(context)) }
         TextButton(onClick = {

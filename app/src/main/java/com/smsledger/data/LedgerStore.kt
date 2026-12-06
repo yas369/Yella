@@ -156,6 +156,15 @@ class LedgerStore(
 
     internal suspend fun reload() { loaded = false; load() }
 
+    var monthlyBudget by mutableStateOf(0L)
+        private set
+
+    fun changeMonthlyBudget(amount: Long) {
+        require(amount >= 0)
+        monthlyBudget = amount
+        disk.savePrefs(prefs())
+    }
+
     private val loadLock = kotlinx.coroutines.sync.Mutex()
 
     suspend fun load() = loadLock.withLock {
@@ -166,6 +175,7 @@ class LedgerStore(
         nextNeedId = (data.sms.needs.maxOfOrNull { it.id } ?: 0L) + 1
         processed.clear(); processed += disk.processedKeys()
         onboarded = prefs.onboarded
+        monthlyBudget = prefs.monthlyBudget
         limitPaise = prefs.limitPaise
         darkOverride = prefs.darkOverride
         automatic = prefs.automatic
@@ -203,6 +213,7 @@ class LedgerStore(
         sightings = sightings.flatMapTo(HashSet()) { (account, keys) -> keys.map { "$account\t$it" } },
         aliases = aliases.mapTo(HashSet()) { (alias, lead) -> "${alias.key}\t${lead.key}" },
         differentPairs = differentPairs.toSet(),
+        monthlyBudget = monthlyBudget,
     )
 
     /** null = never changed: the product defaults (bills, rent and EMI don't count). */
@@ -269,6 +280,7 @@ class LedgerStore(
     fun deleteAll() {
         disk.clear()
         put(LedgerData())
+        monthlyBudget = 0
         nextId = 1
         nextNeedId = 1
         processed.clear()

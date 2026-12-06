@@ -11,6 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "com.smsledger"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 36
         // CI passes -PversionCode / -PversionName from the release tag (.github/workflows/release.yml).
@@ -105,4 +106,6 @@ dependencies {
     ksp(libs.room.compiler)
 
     testImplementation(libs.junit)
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }

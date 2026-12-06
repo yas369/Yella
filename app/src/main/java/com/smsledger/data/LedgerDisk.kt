@@ -73,6 +73,7 @@ data class Prefs(
     val aliases: Set<String> = emptySet(),
     /** Pairs of account keys the user said are different accounts. */
     val differentPairs: Set<String> = emptySet(),
+    val monthlyBudget: Long = 0,
 )
 
 /** Pre-filled in the first-run limit field; the user confirms or changes it. */
@@ -149,6 +150,7 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
             notDaily = prefs.getString(KEY_NOT_DAILY, null),
             sightings = prefs.getStringSet(KEY_SIGHTINGS, null)?.toSet().orEmpty(),
             aliases = prefs.getStringSet(KEY_ALIASES, null)?.toSet().orEmpty(),
+            monthlyBudget = prefs.getLong("monthly_budget",0),
             differentPairs = prefs.getStringSet(KEY_DIFFERENT, null)?.toSet().orEmpty(),
         )
         data to settings
@@ -198,6 +200,7 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
     override fun savePrefs(prefs: Prefs) = enqueue {
         this.prefs.edit()
             .putBoolean(KEY_ONBOARDED, prefs.onboarded)
+            .putLong("monthly_budget",prefs.monthlyBudget)
             .putLong(KEY_LIMIT, prefs.limitPaise)
             .putInt(KEY_DARK, when (prefs.darkOverride) { null -> -1; false -> 0; true -> 1 })
             .putBoolean(KEY_AUTOMATIC, prefs.automatic)
@@ -235,7 +238,7 @@ class RoomLedgerDisk(context: Context) : LedgerDisk {
         val edit = prefs.edit()
         options.keys().forEach { key -> when (key) {
             KEY_DARK -> edit.putInt(key,options.getInt(key))
-            KEY_LIMIT, KEY_ALERT_DAY, KEY_LAST_SCAN -> edit.putLong(key,options.getLong(key))
+            "monthly_budget", KEY_LIMIT, KEY_ALERT_DAY, KEY_LAST_SCAN -> edit.putLong(key,options.getLong(key))
             KEY_ONBOARDED, KEY_LIMIT_ALERTS, KEY_LENT_REMINDER -> edit.putBoolean(key,options.getBoolean(key))
             KEY_ALERTS_SENT, KEY_LENT_MONTH, KEY_NOT_DAILY -> edit.putString(key,options.getString(key))
             KEY_SIGHTINGS, KEY_ALIASES, KEY_DIFFERENT -> {
