@@ -4,7 +4,7 @@ This file is the visual and UX rulebook for the app. Every UI change must follow
 
 Companion to `logic.md` (what the app does). This file covers how it looks and feels.
 
-**Revised 2026-12-06 (v3):** the flat iOS "inset grouped" look gained depth, a hero, and tiles. Behaviour, wording and money formatting did not change. Rules marked **new** are what changed from v2.
+**Revised 2026-12-06 (v3.1):** the flat iOS "inset grouped" look gained depth, a hero, tiles, frosted glass, quick actions and iOS-style screen transitions. Behaviour, wording and money formatting did not change. Rules marked **new** are what changed from v2.
 
 ---
 
@@ -115,7 +115,7 @@ Tiles use the iOS system hues. They tell you what a row is, never how you should
 - The **hero number** is `text` normally, `near` at 80%+, `over` past the limit.
 - **The hero card wash (new):** the top of the hero card carries a soft wash of the state colour (accent when fine, `near` near the limit, `over` past it) at 16% fading to `surface`. This is the only gradient in the app.
 - **Lent** rows: text and amount in `lent` grey, plus a small "Lent" label. Never rely on colour alone.
-- No glows, coloured shadows, glassmorphism or tinted section backgrounds elsewhere.
+- No glows, coloured shadows or tinted section backgrounds. Glass (section 6) is allowed only on the surfaces listed there.
 
 ---
 
@@ -147,6 +147,20 @@ The Today screen's answer. A 24dp card with the state wash (section 4):
 3. The limit bar.
 4. When over, one line naming the biggest payment.
 
+### Glass (**new**)
+Frosted glass is for surfaces that **float over scrolling content**, so there is always something real behind it to blur. It is never used on a surface that sits on the bare page.
+- The recipe: the content behind, blurred 24dp (real backdrop blur), under a 55–62% tint of `surface`, a hairline edge (8% `text` in light, 14% in dark) and 3% noise.
+- Allowed on: the **bottom bar**, the **quick-action dock**. The hero card keeps its wash and gets the same hairline edge.
+- Not on: sheets and dialogs (they are separate windows, so there is nothing behind them to blur), rows, decision cards, text fields.
+- Without a blur source the surface falls back to 94% `surface`, so text stays readable.
+- Never put body text directly on glass at less than 4.5:1; the tint exists for that.
+
+### Quick-action dock (**new**)
+- A glass capsule floating 12dp above the bottom bar on Today, with three one-tap actions: **Add** (filled `accent`), **Review** (with the number waiting), **Insights**.
+- It replaces the need to hunt through tabs or menus for the three most common jobs. Each button shows its words, not only an icon, and is 44dp tall.
+- The list on Today keeps 72dp clear underneath so the last row is never hidden.
+- Only on Today. Other screens do not get a dock.
+
 ### Tiles (**new**)
 - **Round tile (ledger rows):** 40dp circle, the row's hue at 14% opacity, the glyph in the full hue. Shows the category: Food, Groceries, Travel, Shopping, Health, Fun, Bills, Rent, EMI. Income = green down arrow, transfer = blue swap, lent / not counted = grey receipt, uncategorised = grey payment glyph. A category the user made themselves gets the neutral category glyph.
 - **Square tile (Settings rows):** 30dp rounded square, solid hue, white glyph, as in iOS Settings.
@@ -167,7 +181,7 @@ The Today screen's answer. A 24dp card with the state wash (section 4):
 - **Text button:** plain `accent` label.
 - **Dismissive** ("Neither is mine", "Not a transaction", "Skip"): plain label in `text-secondary`.
 - Stacked full-width buttons are only used when the options are equal choices (e.g. picking between two accounts); otherwise side by side.
-- The one **add button** is a round `accent` "+" in the Today header.
+- The round `accent` "+" in the Today header and the dock's Add button do the same job; both stay, because one is for the top of the screen and one for the thumb.
 
 ### Segmented control
 - For one-of-a-few choices (Spent | Received, Mine | Not mine, System | Light | Dark): a `fill` track with the selected segment in `raised` and SemiBold text. 48dp tall overall.
@@ -188,15 +202,17 @@ The Today screen's answer. A 24dp card with the state wash (section 4):
 - No circular rings or gauges.
 
 ### Bottom bar
-- Four tabs: Today, Insights, History, Settings. `surface` with a hairline on top. Selected = filled glyph in `accent`; no pill indicator.
+- Four tabs: Today, Insights, History, Settings. Frosted glass (above) with a hairline on top. Selected = filled glyph in `accent`; no pill indicator.
 - Switching tabs gives a light haptic tick (**new**). Haptics are used only for tab changes and confirming a decision, never on every tap.
 
 ### Icons
 - Material Symbols Outlined, 20dp in rows, 24dp in the bottom bar. The back button is a thin left chevron in `accent`.
 
 ### Motion
-- 150–200ms, standard easing. No bounce, spring or playful animations.
-- The one exception is the hero count-up (600ms, standard easing), once per launch.
+- 150–220ms, standard easing for everything small. No bounce, spring or playful animations.
+- **Screen push (new):** a full screen (To review, Owed, Accounts and the other sub-screens) slides in from the right over the old one in 320ms; the old screen drifts left by a third of the width. Back reverses it.
+- **Tab switch (new):** the new tab fades in over 220ms with a small upward slide while the old one fades out in 110ms.
+- The hero count-up (600ms, standard easing) is the one long animation, once per launch.
 - Resolved To-review cards slide out; the count updates.
 - Undo is offered via a snackbar for 5 seconds after any decision or edit.
 - Respect the system "remove animations" setting: no count-up, no slides.
@@ -301,13 +317,14 @@ Every list has an empty state: one line of `text-secondary`, no illustration.
 - Sample, seed or demo data in the shipped app
 - Material You dynamic colour
 - Shipping Apple's SF fonts, SF Symbols or other Apple assets
-- Drop shadows, glows or glassmorphism; gradients anywhere except the hero card wash
+- Drop shadows or glows; glass anywhere except the bottom bar and the dock; gradients anywhere except the hero card wash
 - Full-width rows on the bare page background (rows always sit in a section)
 - Horizontally scrolling chip rows that hide options
 - More than one primary (filled accent) button per card or screen
 - Circular progress rings for the limit
 - Two heroes on one screen
+- A dock on any screen except Today
 - Decorative illustrations, emoji, celebratory animations
-- Haptics on every tap
+- Haptics on every tap (tab changes and dock buttons only)
 - Amounts without tabular numerals, or formatted as "Rs" / "1299.0"
 - A decision card without the SMS excerpt that triggered it
