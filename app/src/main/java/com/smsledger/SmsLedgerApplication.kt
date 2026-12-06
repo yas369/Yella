@@ -45,9 +45,16 @@ class SmsLedgerApplication : Application() {
         if (!store.loaded) store.load()
         if (!store.automatic || !SmsAccess.granted(this)) return@withLock
         val full = store.rescanFromMillis != null
-        val since = if (full) 0L else store.lastScanMillis - OVERLAP_MS
+        val since = if (full) 0L else minOf(store.lastScanMillis - OVERLAP_MS,store.retryFrom)
         val read = withContext(Dispatchers.IO) { SmsInbox.read(this@SmsLedgerApplication, since) }
-        store.ingestScan(read.messages, read.newestMillis)
+        if (!store.automatic || !SmsAccess.granted(this)) return@withLock
+        store.beginRetryPass()
+        read.messages.chunked(250).forEach { chunk ->
+            if (!store.automatic) return@withLock
+            store.ingest(chunk)
+            kotlinx.coroutines.yield()
+        }
+        store.ingestScan(emptyList(), read.newestMillis)
         if (full) store.finishRescan()
         disk.flush()
         val spent = store.spentTodayPaise

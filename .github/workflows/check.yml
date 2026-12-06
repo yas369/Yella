@@ -2,7 +2,10 @@ name: Android checks
 on:
   pull_request:
   push:
-    branches: [main, yella-upgrade]
+    branches: [main]
+concurrency:
+  group: yella-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

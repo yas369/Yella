@@ -163,7 +163,7 @@ object SmsIngest {
                     candidates.size == 1 && match.candidates.all { it in ctx.mine } ->
                         if (parsed == null) Outcome.Unreadable(candidates.single()) else add(sms, candidates.single(), parsed, ctx)
                     parsed == null -> Outcome.Unreadable(null)
-                    else -> ask(brand, digits, match.candidates.map(ctx::canonical).distinct(), parsed)
+                    else -> ask(brand, digits, candidates, parsed)
                 }
             }
             AccountMatch.Unknown -> if (parsed == null) Outcome.Skip(SkipReason.NoAccount) else Outcome.NewAccount(Account(brand, digits))

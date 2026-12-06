@@ -156,6 +156,11 @@ class LedgerStore(
 
     internal suspend fun reload() { loaded = false; load() }
 
+    var retryFrom = Long.MAX_VALUE
+        private set
+
+    fun beginRetryPass() { retryFrom = Long.MAX_VALUE }
+
     var monthlyBudget by mutableStateOf(0L)
         private set
 
@@ -175,6 +180,7 @@ class LedgerStore(
         nextNeedId = (data.sms.needs.maxOfOrNull { it.id } ?: 0L) + 1
         processed.clear(); processed += disk.processedKeys()
         onboarded = prefs.onboarded
+        retryFrom = prefs.retryFrom
         monthlyBudget = prefs.monthlyBudget
         limitPaise = prefs.limitPaise
         darkOverride = prefs.darkOverride
@@ -214,6 +220,7 @@ class LedgerStore(
         aliases = aliases.mapTo(HashSet()) { (alias, lead) -> "${alias.key}\t${lead.key}" },
         differentPairs = differentPairs.toSet(),
         monthlyBudget = monthlyBudget,
+        retryFrom = retryFrom,
     )
 
     /** null = never changed: the product defaults (bills, rent and EMI don't count). */
@@ -280,6 +287,7 @@ class LedgerStore(
     fun deleteAll() {
         disk.clear()
         put(LedgerData())
+        retryFrom = Long.MAX_VALUE
         monthlyBudget = 0
         nextId = 1
         nextNeedId = 1
@@ -539,9 +547,9 @@ class LedgerStore(
         "Messages like this will be ignored"
     }
 
-    fun notATransaction(item: NeedsItem): String {
+    fun notATransaction(item: NeedsItem): String = write {
         needs.remove(item)
-        return "Marked not a transaction"
+        "Marked not a transaction"
     }
 
     /** Ambiguous 3-digit mask resolved (§4): the debit is added to the chosen account. */
@@ -708,10 +716,8 @@ class LedgerStore(
     fun ingestScan(messages: List<RawSms>, newestMillis: Long): Int {
         if (!automatic) return 0
         val added = ingest(messages)
-        if (newestMillis > lastScanMillis) {
-            lastScanMillis = newestMillis
-            disk.savePrefs(prefs())
-        }
+        lastScanMillis = maxOf(lastScanMillis,newestMillis)
+        disk.savePrefs(prefs())
         return added
     }
 
@@ -821,8 +827,13 @@ class LedgerStore(
                 while (windowStart < batch.size && Duration.between(batch[windowStart].at, sms.at) > window) windowStart++
                 // One message the readers choke on must not stop the import. It is left unmarked,
                 // so a later version of the app reads it again.
-                val outcome = runCatching { SmsIngest.process(sms, context(sms, nearby, batch.subList(windowStart, batch.size))) }.getOrNull()
-                    ?: return@forEach
+                val outcome = try {
+                    SmsIngest.process(sms, context(sms, nearby, batch.subList(windowStart, batch.size)))
+                } catch (e: Exception) {
+                    val at = sms.at.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    retryFrom = minOf(retryFrom,at - 1)
+                    return@forEach
+                }
                 if (outcome !is Outcome.NewAccount) done += sms.key
                 if (apply(sms, outcome, batch)) added++
             }
