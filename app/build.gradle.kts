@@ -101,6 +101,7 @@ dependencies {
     implementation(libs.compose.material.icons.extended)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
+    implementation(libs.haze)
     implementation(libs.glance.appwidget)
     implementation(libs.glance.material3)
     implementation(libs.room.runtime)

@@ -6,9 +6,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import com.smsledger.ui.theme.Radius
@@ -99,6 +101,7 @@ fun Modifier.heroCard(level: LimitLevel): Modifier {
         .padding(horizontal = Space.Gutter)
         .clip(Radius.Hero)
         .background(Brush.verticalGradient(listOf(wash, c.surface)), Radius.Hero)
+        .border(0.5.dp, c.text.copy(alpha = 0.06f), Radius.Hero)
 }
 
 /** §6 Progress: 10dp bar, `divider` track, fill by state. No rings, no rounded caps. */
