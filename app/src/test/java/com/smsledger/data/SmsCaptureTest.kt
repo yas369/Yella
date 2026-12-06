@@ -105,7 +105,7 @@ class SmsCaptureTest {
         s.ingestScan(
             listOf(
                 sms("JD-CUBANK", "A/c XX1234: outflow of 2000.00 noted towards 829341027731"),
-                sms("JD-CUBANK", "A/c XX1234: movement of 75.50 recorded ref 129341027700"),
+                sms("JD-CUBANK", "A/c XX1234: outflow of 75.50 noted towards 129341027700"),
             ),
             newestMillis = 6,
         )
