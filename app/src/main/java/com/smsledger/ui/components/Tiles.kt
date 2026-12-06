@@ -99,6 +99,9 @@ fun txGlyph(tx: Tx, category: Category?): Glyph {
     }
 }
 
+/** Accounts in the by-account list. */
+val AccountGlyph = Glyph(Icons.Outlined.AccountBalance, Color(0xFF007AFF))
+
 /** Starter categories get their own glyph; a category the user made falls back to a neutral one. */
 fun categoryGlyph(category: Category?): Glyph = when (category?.id) {
     "food" -> Glyph(Icons.Outlined.Fastfood, Orange)

@@ -1,5 +1,10 @@
 package com.smsledger.ui.insights
 
+import com.smsledger.ui.model.Category
+import com.smsledger.ui.components.categoryGlyph
+import com.smsledger.ui.components.RoundTile
+import com.smsledger.ui.components.AccountGlyph
+import com.smsledger.ui.components.Glyph
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -100,13 +105,13 @@ fun InsightsScreen(
         item(key = "categoryHeader") { SectionHeader("By category") }
         item(key = "category") {
             GroupedSection {
-                ShareRows(snapshot.categories.map { Share(categoryName(it.categoryId), it.spentPaise) })
+                ShareRows(snapshot.categories.map { Share(categoryName(it.categoryId), it.spentPaise, categoryGlyph(it.categoryId?.let { id -> Category(id, categoryName(id)) })) })
             }
         }
         item(key = "accountHeader") { SectionHeader("By account") }
         item(key = "account") {
             GroupedSection {
-                ShareRows(snapshot.accounts.map { Share(it.account, it.spentPaise) })
+                ShareRows(snapshot.accounts.map { Share(it.account, it.spentPaise, AccountGlyph) })
             }
         }
         item(key = "end") { Spacer(Modifier.height(Space.XXL)) }
@@ -270,7 +275,7 @@ private fun ValueRow(label: String, value: String, secondary: String? = null) {
     }
 }
 
-private data class Share(val name: String, val paise: Long)
+private data class Share(val name: String, val paise: Long, val glyph: Glyph)
 
 /** Rows of name, amount and share of the total, each with a thin bar scaled to the largest row. */
 @Composable
@@ -289,12 +294,16 @@ private fun ShareRows(rows: List<Share>) {
     Column {
         rows.forEachIndexed { index, row ->
             if (index > 0) RowDivider()
-            Column(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(row.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Text("${formatRupeesWhole(row.paise)} · ${row.paise * 100 / total}%", style = MoneyStyles.Label, color = LedgerTheme.colors.textSecondary)
+            Row(Modifier.fillMaxWidth().padding(horizontal = Space.L, vertical = Space.M), verticalAlignment = Alignment.CenterVertically) {
+                RoundTile(row.glyph, size = 36.dp)
+                Spacer(Modifier.width(Space.M))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(row.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Text("${formatRupeesWhole(row.paise)} · ${row.paise * 100 / total}%", style = MoneyStyles.Label, color = LedgerTheme.colors.textSecondary)
+                    }
+                    ShareBar(row.paise.toFloat() / largest)
                 }
-                ShareBar(row.paise.toFloat() / largest)
             }
         }
     }
