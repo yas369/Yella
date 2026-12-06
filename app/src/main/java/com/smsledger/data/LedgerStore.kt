@@ -109,6 +109,24 @@ class LedgerStore(
     /** Questions raised by SMS capture (§15.2). Saved, so nothing raised is lost on restart (§7). */
     val needs = mutableStateListOf<NeedsItem>()
 
+    /**
+     * The "To review" list as shown: the card behind the newest message first. Cards that carry a
+     * message time use it; a new-payee or transfer card uses the time of its transaction, and a bulk
+     * card the newest payment to that payee. Ties fall back to the newest card. Display only: the
+     * stored order is untouched.
+     */
+    val needsNewestFirst: List<NeedsItem>
+        get() = needs.sortedWith(compareByDescending<NeedsItem> { needTime(it) }.thenByDescending { it.id })
+
+    private fun needTime(item: NeedsItem): LocalDateTime = when (item) {
+        is NeedsItem.Unreadable -> item.at
+        is NeedsItem.WhichAccount -> item.at
+        is NeedsItem.NewAccount -> item.at
+        is NeedsItem.NewPayee -> transactions.firstOrNull { it.id == item.txId }?.at
+        is NeedsItem.PossibleTransfer -> transactions.filter { it.id == item.outTxId || it.id == item.inTxId }.maxOfOrNull { it.at }
+        is NeedsItem.Bulk -> transactions.filter { CategoryRules.payeeKey(it.payee) == CategoryRules.payeeKey(item.payee) }.maxOfOrNull { it.at }
+    } ?: LocalDateTime.MIN
+
     /** Automatic mode (§2): SMS capture on. */
     var automatic by mutableStateOf(false)
         private set

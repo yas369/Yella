@@ -117,6 +117,23 @@ class SmsCaptureTest {
     }
 
     @Test
+    fun `To review shows the newest message first`() {
+        val s = store().setUp()
+        s.ingestScan(
+            listOf(
+                sms("JD-CUBANK", "A/c XX1234: outflow of 100.00 noted towards 829341027731", now.minusDays(5)),
+                sms("JD-CUBANK", "A/c XX1234: outflow of 200.00 noted towards 829341027732", now.minusHours(2)),
+                sms("JD-CUBANK", "A/c XX1234: outflow of 300.00 noted towards 829341027733", now.minusDays(2)),
+            ),
+            newestMillis = 7,
+        )
+        val shown = s.needsNewestFirst.filterIsInstance<NeedsItem.Unreadable>().map { it.at }
+        assertEquals(3, shown.size)
+        assertEquals(shown.sortedDescending(), shown)
+        assertEquals(now.minusHours(2), shown.first())
+    }
+
+    @Test
     fun `teaching all like this reads the waiting messages with the same wording (spec 7)`() {
         val s = store().setUp()
         s.ingestScan(

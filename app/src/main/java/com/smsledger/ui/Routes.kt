@@ -150,7 +150,7 @@ internal fun LedgerStore.act(notifier: Notifier, action: LedgerStore.() -> Strin
 @Composable
 internal fun NeedsRoute(store: LedgerStore, notifier: Notifier, sheets: SheetState, onBack: () -> Unit) {
     NeedsYouScreen(
-        items = store.needs,
+        items = store.needsNewestFirst,
         categories = store.categories,
         onBack = onBack,
         actions = object : NeedsActions {
