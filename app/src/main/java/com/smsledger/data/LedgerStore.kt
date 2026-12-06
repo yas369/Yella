@@ -9,6 +9,8 @@ import androidx.compose.runtime.setValue
 import com.smsledger.core.ledger.CategoryRules
 import com.smsledger.core.ledger.Debt
 import com.smsledger.core.ledger.EntryKind
+import com.smsledger.core.ledger.Insights
+import com.smsledger.core.ledger.InsightsSnapshot
 import com.smsledger.core.ledger.LedgerEntry
 import com.smsledger.core.ledger.LedgerMath
 import com.smsledger.core.ledger.LentBook
@@ -118,7 +120,7 @@ class LedgerStore(
     /** Full template key → learned answer (§7). */
     val templates = mutableStateMapOf<String, TemplateRecord>()
     private val processed = HashSet<String>()
-    /** Account key → messages that named it while it was still unknown; a card is raised at [SmsDefaults.ACCOUNT_MIN_MESSAGES]. */
+    /** Account key → messages that named it while it was still unknown; a card is raised at [SmsDefaults.NEW_ACCOUNT_MIN_MESSAGES]. */
     private val sightings = HashMap<String, MutableSet<String>>()
     private var sightingsChanged = false
     /** Accounts just switched to Mine: their already-skipped messages are read again on the next full scan. */
@@ -304,6 +306,7 @@ class LedgerStore(
         date = date,
         categoryId = categoryId,
         excluded = excluded,
+        account = account,
     )
 
     private val entries: List<LedgerEntry> get() = transactions.map { it.toEntry() }
@@ -313,6 +316,9 @@ class LedgerStore(
     val monthSpentPaise: Long get() = LedgerMath.spentInMonth(entries, YearMonth.from(today))
 
     val owedPaise: Long get() = lentBook.totalOutstanding
+
+    /** Totals for the Insights tab: the last [days] days, this month by category and account, and the month summary. */
+    fun insights(days: Int = 7): InsightsSnapshot = Insights.snapshot(entries, today, days, notDaily, MANUAL)
 
     val debtors: List<Debtor> get() = lentBook.owing.map { it.toDebtor() }
 
@@ -725,6 +731,19 @@ class LedgerStore(
         "${account.label} won't be counted · $count removed"
     }
 
+    /**
+     * The date of the newest transaction for [account], counting every spelling the user said is
+     * the same account. null when it has none. Settings → Accounts uses it to tuck away accounts
+     * that have been silent for months; nothing is ever dropped because of it.
+     */
+    fun lastActivity(account: Account): LocalDate? {
+        val keys = HashSet<String>().apply {
+            add(account.key)
+            aliases.forEach { (alias, lead) -> if (lead == account) add(alias.key) }
+        }
+        return transactions.asSequence().filter { it.accountKey in keys }.maxOfOrNull { it.date }
+    }
+
     /** The app calls this after the full inbox scan an answer asked for. */
     fun finishRescan() {
         rescanFromMillis = null
@@ -886,7 +905,8 @@ class LedgerStore(
                 if (needs.none { it is NeedsItem.NewAccount && it.accountKey == key }) {
                     val seen = sightings.getOrPut(key) { HashSet() }
                     if (seen.add(sms.key)) sightingsChanged = true
-                    if (seen.size >= SmsDefaults.ACCOUNT_MIN_MESSAGES) {
+                    // Only one card waits at a time; the next account is asked once this one is answered.
+                    if (seen.size >= SmsDefaults.NEW_ACCOUNT_MIN_MESSAGES && needs.none { it is NeedsItem.NewAccount }) {
                         sightings.remove(key)
                         needs += NeedsItem.NewAccount(nextNeedId++, key, outcome.account.label, brand, sms.body, sms.at)
                     }

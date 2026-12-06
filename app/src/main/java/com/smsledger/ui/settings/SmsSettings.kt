@@ -1,5 +1,6 @@
 package com.smsledger.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,17 +15,25 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBackIosNew
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.smsledger.data.AccountState
 import com.smsledger.data.TemplateRecord
 import com.smsledger.core.sms.Account
+import com.smsledger.core.sms.AccountActivity
+import com.smsledger.core.sms.SmsDefaults
 import com.smsledger.ui.components.ConnectedChoice
 import com.smsledger.ui.components.Emphasis
 import com.smsledger.ui.components.LedgerButton
@@ -32,28 +41,81 @@ import com.smsledger.ui.components.GroupPosition
 import com.smsledger.ui.components.GroupedDivider
 import com.smsledger.ui.components.grouped
 import com.smsledger.ui.model.Category
+import com.smsledger.ui.model.dayLabel
 import com.smsledger.ui.needs.SmsExcerpt
 import com.smsledger.ui.theme.LedgerTheme
 import com.smsledger.ui.theme.Space
+import java.time.LocalDate
 
-/** Settings → Accounts (§4): every discovered account with its answer, changeable any time. */
+/**
+ * Settings → Accounts (§4): every discovered account with its answer, changeable any time.
+ * Accounts with no transaction for six months are tucked under "Inactive accounts". That is only
+ * how they are listed: they are still read and counted, and come back here as soon as one arrives.
+ */
 @Composable
-fun AccountsScreen(accounts: List<AccountState>, onBack: () -> Unit, onSet: (Account, Boolean) -> Unit) {
+fun AccountsScreen(
+    accounts: List<AccountState>,
+    today: LocalDate,
+    lastActivity: (Account) -> LocalDate?,
+    onBack: () -> Unit,
+    onSet: (Account, Boolean) -> Unit,
+) {
+    var showInactive by rememberSaveable { mutableStateOf(false) }
+    val last = accounts.associate { it.account to lastActivity(it.account) }
+    val (inactive, active) = accounts.partition { AccountActivity.isInactive(last[it.account], today) }
     SubScreen("Accounts", onBack) {
         if (accounts.isEmpty()) {
             item { Empty("No accounts yet. They're found when automatic capture is on.") }
         }
-        itemsIndexed(accounts, key = { _, a -> a.account.key }) { index, state ->
+        itemsIndexed(active, key = { _, a -> a.account.key }) { index, state ->
             if (index > 0) GroupedDivider()
-            Column(Modifier.grouped(GroupPosition.of(index, accounts.size)).padding(horizontal = Space.L, vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
-                Text(state.account.label, style = MaterialTheme.typography.titleMedium)
-                ConnectedChoice(
-                    options = listOf("Mine", "Not mine"),
-                    selectedIndex = if (state.mine) 0 else 1,
-                    onSelect = { onSet(state.account, it == 0) },
-                )
+            AccountRow(state, last[state.account], today, GroupPosition.of(index, active.size), onSet)
+        }
+        if (inactive.isNotEmpty()) {
+            item(key = "inactiveToggle") {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = Space.L).clickable { showInactive = !showInactive }.padding(horizontal = Space.Gutter + Space.L, vertical = Space.M),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Inactive accounts (${inactive.size})", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "No messages for ${SmsDefaults.INACTIVE_AFTER_MONTHS} months. Still tracked; they return here if a new one arrives.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LedgerTheme.colors.textSecondary,
+                        )
+                    }
+                    Icon(
+                        if (showInactive) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                        contentDescription = if (showInactive) "Hide inactive accounts" else "Show inactive accounts",
+                        tint = LedgerTheme.colors.textSecondary,
+                    )
+                }
+            }
+            if (showInactive) {
+                itemsIndexed(inactive, key = { _, a -> a.account.key }) { index, state ->
+                    if (index > 0) GroupedDivider()
+                    AccountRow(state, last[state.account], today, GroupPosition.of(index, inactive.size), onSet)
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun AccountRow(state: AccountState, last: LocalDate?, today: LocalDate, position: GroupPosition, onSet: (Account, Boolean) -> Unit) {
+    Column(Modifier.grouped(position).padding(horizontal = Space.L, vertical = Space.M), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        Column {
+            Text(state.account.label, style = MaterialTheme.typography.titleMedium)
+            if (last != null) {
+                Text("Last transaction ${dayLabel(last, today)}", style = MaterialTheme.typography.bodySmall, color = LedgerTheme.colors.textSecondary)
+            }
+        }
+        ConnectedChoice(
+            options = listOf("Mine", "Not mine"),
+            selectedIndex = if (state.mine) 0 else 1,
+            onSelect = { onSet(state.account, it == 0) },
+        )
     }
 }
 
