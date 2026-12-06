@@ -32,6 +32,7 @@ import com.smsledger.ui.components.BigChoice
 import com.smsledger.ui.components.CategoryChips
 import com.smsledger.ui.components.ConnectedChoice
 import com.smsledger.ui.components.Emphasis
+import com.smsledger.ui.components.rowTitle
 import com.smsledger.ui.components.LedgerButton
 import com.smsledger.ui.components.NumberPad
 import com.smsledger.ui.components.SpecialChip
@@ -80,7 +81,7 @@ fun EditSheet(
         ) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
-                    Text(tx.payee, style = MaterialTheme.typography.titleLarge, color = c.text)
+                    Text(rowTitle(tx), style = MaterialTheme.typography.titleLarge, color = c.text)
                     Text("${tx.account} · ${tx.time}", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
                 }
                 Spacer(Modifier.width(Space.M))
@@ -105,7 +106,7 @@ fun EditSheet(
                 )
                 val pending = categories.firstOrNull { it.id == pendingCategory && (it.id != tx.categoryId || tx.kind != TxKind.Spend) }
                 if (pending != null) {
-                    ScopePrompt(tx.payee, pending, similarCount, onApply = { all -> onCategory(pending.id, all) })
+                    ScopePrompt(rowTitle(tx), pending, similarCount, onApply = { all -> onCategory(pending.id, all) })
                 }
             }
             DetailsEditor(tx, onDetails)

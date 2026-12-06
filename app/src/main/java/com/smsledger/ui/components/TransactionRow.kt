@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import com.smsledger.core.ledger.PayeeNames
 import com.smsledger.core.money.formatRupees
 import com.smsledger.ui.model.Category
 import com.smsledger.ui.model.Tx
@@ -48,9 +49,9 @@ fun TransactionRow(tx: Tx, category: Category?, onClick: () -> Unit, modifier: M
     val stacked = LocalDensity.current.fontScale >= STACK_FONT_SCALE
     val payee: @Composable (Modifier) -> Unit = { m ->
         Column(m) {
-            Text(tx.payee, style = MaterialTheme.typography.bodyLarge, color = primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(rowTitle(tx), style = MaterialTheme.typography.bodyLarge, color = primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                "${tx.account} · ${if (showDay && tx.daysAgo != 0) "${dayLabel(tx.date)}, " else ""}${tx.time}",
+                rowCaption(tx, category, showDay),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
                 maxLines = 1,
@@ -85,6 +86,22 @@ fun TransactionRow(tx: Tx, category: Category?, onClick: () -> Unit, modifier: M
     }
 }
 
+/**
+ * The name on the row: the payee, or a plain word when the message named none (the account
+ * label is already in the caption, so it is never repeated as the title).
+ */
+fun rowTitle(tx: Tx): String {
+    val payee = PayeeNames.display(tx.payee)
+    return if (payee.isBlank() || payee == tx.account) (if (tx.kind == TxKind.Income) "Received" else "Payment") else payee
+}
+
+/** "Rent · SLCBNK ••2721 · 3 Dec, 1:18 pm": category first, then where and when. */
+fun rowCaption(tx: Tx, category: Category?, showDay: Boolean): String {
+    val day = if (showDay && tx.daysAgo != 0) "${dayLabel(tx.date)}, " else ""
+    val spendCategory = category?.takeIf { tx.kind == TxKind.Spend && !tx.excluded }?.name
+    return listOfNotNull(spendCategory, tx.account, "$day${tx.time}").joinToString(" · ")
+}
+
 /** Debits plain, credits "+₹…". Never a minus sign for debits (§3). */
 fun amountLabel(tx: Tx): String =
     if (tx.kind == TxKind.Income) "+${formatRupees(tx.amountPaise)}" else formatRupees(tx.amountPaise)
@@ -96,6 +113,7 @@ private fun tagText(tx: Tx, category: Category?): Pair<String, Color>? = when {
     tx.kind == TxKind.Lent -> "Lent" to LedgerTheme.colors.lent
     tx.kind == TxKind.Transfer -> "Self-transfer" to Color.Unspecified
     tx.kind == TxKind.Income -> tx.note.ifBlank { null }?.let { it to Color.Unspecified }
-    category != null -> category.name to Color.Unspecified
+    // The category name sits in the caption; this only says when it is kept out of the daily limit.
+    category != null && !category.countsDaily && tx.kind == TxKind.Spend -> "Not in daily limit" to Color.Unspecified
     else -> null
 }
