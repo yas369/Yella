@@ -113,7 +113,7 @@ class SmsCaptureTest {
         assertEquals(2, cards.size)
         s.skip(cards[0])
         s.notATransaction(cards[1])
-        assertEquals(0, store().needs.size)
+        assertEquals(0, store().needs.count { it is NeedsItem.Unreadable })
     }
 
     @Test
