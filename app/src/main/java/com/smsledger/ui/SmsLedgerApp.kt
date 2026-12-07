@@ -209,7 +209,7 @@ fun SmsLedgerApp(store: LedgerStore) {
                     totalCategories = store.categories.size,
                     monthlyBudgetPaise = store.monthlyBudget,
                     spentThisMonthPaise = store.monthSpentPaise,
-                    monthName = store.today.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()),
+                    monthName = store.today.month.getDisplayName(java.time.format.TextStyle.FULL, androidx.compose.ui.platform.LocalLocale.current.platformLocale),
                 ),
                 onBack = { overlay = Overlay.None },
                 onEditDaily = { sheets.editingLimit = true },
