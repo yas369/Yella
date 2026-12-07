@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.smsledger.core.ledger.AccountBalances
+import com.smsledger.core.ledger.BalanceMovement
 import com.smsledger.core.ledger.CategoryRules
 import com.smsledger.core.ledger.Debt
 import com.smsledger.core.ledger.EntryKind
@@ -17,6 +19,9 @@ import com.smsledger.core.ledger.LedgerEntry
 import com.smsledger.core.ledger.LedgerMath
 import com.smsledger.core.ledger.LentBook
 import com.smsledger.core.ledger.PayeeNames
+import com.smsledger.core.ledger.TransferLeg
+import com.smsledger.core.ledger.TransferPair
+import com.smsledger.core.ledger.TransferPairs
 import com.smsledger.core.ledger.LentEventKind
 import com.smsledger.core.limit.AlertPolicy
 import com.smsledger.core.limit.LimitAlert
@@ -45,6 +50,7 @@ import com.smsledger.core.sms.SmsIngest
 import com.smsledger.core.sms.Templatizer
 import com.smsledger.core.sms.TransactionParser
 import java.time.Duration
+import com.smsledger.ui.model.AccountRow
 import com.smsledger.ui.model.Category
 import com.smsledger.ui.model.Debtor
 import com.smsledger.ui.model.LentEntry
@@ -391,6 +397,61 @@ class LedgerStore(
 
     val debtors: List<Debtor> get() = lentBook.owing.map { it.toDebtor() }
 
+    /**
+     * Every confirmed account with its own balance (Home §2). The anchor is the latest bank-reported
+     * balance on that account; later confirmed movements are applied once each. Rows marked "not a
+     * transaction" move nothing. Reading [transactions] here subscribes the caller, so Home recomputes
+     * after a correction or a late import.
+     */
+    val accountRows: List<AccountRow> get() = accounts.filter { it.mine }.map { state ->
+        val key = state.account.key
+        val movements = transactions.filter { it.accountKey == key }.map { tx ->
+            val credit = tx.movesMoneyIn
+            BalanceMovement(
+                id = tx.id,
+                at = tx.at,
+                amountPaise = tx.amountPaise,
+                credit = credit,
+                reportedBalancePaise = AccountBalances.reportedIn(tx.sms),
+                ignored = tx.excluded,
+                dedupeKey = tx.upiRef?.let { "$key|$it|${tx.amountPaise}|$credit" },
+            )
+        }
+        AccountRow(key, state.account.label, state.account.shortLabel, AccountBalances.compute(movements))
+    }
+
+    /**
+     * Accounts found in the inbox that the user has not answered about yet: Home offers "Confirm accounts".
+     * An account answered "not mine" is settled and is not counted.
+     */
+    val unconfirmedAccountCount: Int get() =
+        needs.count { it is NeedsItem.NewAccount } + (discovery?.accounts?.size ?: 0)
+
+    /**
+     * The row that completes a confirmed self-transfer, or null when [tx] is not half of a pair. Legs are
+     * paired by direction, amount, time and account (see [TransferPairs]), so a single hand-marked
+     * self-transfer stays a single row.
+     */
+    fun transferPartner(tx: Tx): Tx? {
+        if (tx.kind != TxKind.Transfer || tx.excluded) return null
+        return transferPairs().firstOrNull { it.out.id == tx.id || it.into.id == tx.id }
+            ?.let { pair -> transactions.firstOrNull { it.id == if (pair.out.id == tx.id) pair.into.id else pair.out.id } }
+    }
+
+    /** Confirmed self-transfers, each as one pair of legs. */
+    fun transferPairs(): List<TransferPair> = TransferPairs.pair(
+        transactions.filter { it.kind == TxKind.Transfer && !it.excluded }
+            .map { TransferLeg(it.id, it.at, it.amountPaise, it.movesMoneyIn, it.accountKey) },
+    )
+
+    /** A few payments to the same named payee, for the preview before a bulk category change. */
+    fun similarSamples(tx: Tx, limit: Int = 3): List<String> =
+        if (!hasNamedPayee(tx)) emptyList()
+        else transactions
+            .filter { it.kind == TxKind.Spend && !it.excluded && CategoryRules.payeeKey(it.payee) == CategoryRules.payeeKey(tx.payee) }
+            .take(limit)
+            .map { "${formatRupees(it.amountPaise)} · ${com.smsledger.ui.model.dayLabel(it.date, today)}" }
+
     /** Labels the app falls back to when a message names no payee, so they are never treated as one. */
     private val accountLabels: Set<String> get() =
         (accounts.map { it.account.shortLabel } + accounts.map { it.account.label } + transactions.map { it.account }).toSet()
@@ -506,14 +567,14 @@ class LedgerStore(
     }
 
     /** Category from the edit sheet or Needs you. Always becomes the payee's rule (§11). */
-    fun setCategory(tx: Tx, categoryId: String, allLikeThis: Boolean): String = write {
+    fun setCategory(tx: Tx, categoryId: String, allLikeThis: Boolean, remember: Boolean = true): String = write {
         val target = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
         // A row with no real payee (account label, opaque handle) only ever tags itself.
         val named = hasNamedPayee(target)
         val widen = allLikeThis && named
         val updated = CategoryRules.apply(entries, target.toEntry(), categoryId, widen).associate { it.id to it.categoryId }
         transactions.replaceAll { it.copy(categoryId = updated[it.id]) }
-        if (named) payeeRules[CategoryRules.payeeKey(tx.payee)] = categoryId
+        if (named && remember) payeeRules[CategoryRules.payeeKey(tx.payee)] = categoryId
         val name = category(categoryId)
         val scope = if (widen) "all ${PayeeNames.display(tx.payee)} payments" else PayeeNames.display(tx.payee)
         val note = if (name?.countsDaily == false) " · not counted toward the daily limit" else ""

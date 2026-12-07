@@ -73,6 +73,7 @@ import com.smsledger.core.limit.limitStatus
 import com.smsledger.data.LedgerStore
 import com.smsledger.ui.onboarding.CaptureSetupFlow
 import com.smsledger.ui.onboarding.OnboardingFlow
+import com.smsledger.ui.history.ActivityFilters
 import com.smsledger.ui.settings.AccountsScreen
 import com.smsledger.ui.settings.CategoriesScreen
 import com.smsledger.ui.settings.PrivacyScreen
@@ -83,10 +84,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** The four destinations, in order: Home, Activity, Insights, Settings. */
 enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
-    Today("Today", Icons.Outlined.Today, Icons.Filled.Today),
+    Home("Home", Icons.Outlined.Today, Icons.Filled.Today),
+    Activity("Activity", Icons.AutoMirrored.Outlined.ReceiptLong, Icons.AutoMirrored.Filled.ReceiptLong),
     Insights("Insights", Icons.Outlined.BarChart, Icons.Filled.BarChart),
-    History("History", Icons.AutoMirrored.Outlined.ReceiptLong, Icons.AutoMirrored.Filled.ReceiptLong),
     Settings("Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
 }
 
@@ -126,9 +128,12 @@ fun SmsLedgerApp(store: LedgerStore) {
         return
     }
 
-    var tab by rememberSaveable { mutableStateOf(Tab.Today) }
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     // A day tapped on the Insights chart: History opens showing just that day.
     var historyDay by remember { mutableStateOf<java.time.LocalDate?>(null) }
+    // Activity's search, filters and scroll position live here so they survive tab switches and Back from a bank tap.
+    val activityFilters = remember { ActivityFilters() }
+    val activityList = rememberLazyListState()
     var overlay by rememberSaveable { mutableStateOf(Overlay.None) }
     val haze = remember { HazeState() }
     val animationsOn = com.smsledger.ui.components.rememberAnimationsOn()
@@ -143,7 +148,7 @@ fun SmsLedgerApp(store: LedgerStore) {
     LaunchedEffect(store.pendingAdd) {
         if (store.pendingAdd) {
             overlay = Overlay.None
-            tab = Tab.Today
+            tab = Tab.Home
             sheets.adding = true
             store.pendingAdd = false
         }
@@ -161,7 +166,7 @@ fun SmsLedgerApp(store: LedgerStore) {
     }
 
     BackHandler(enabled = overlay != Overlay.None) { overlay = Overlay.None }
-    BackHandler(enabled = overlay == Overlay.None && tab != Tab.Today) { tab = Tab.Today }
+    BackHandler(enabled = overlay == Overlay.None && tab != Tab.Home) { tab = Tab.Home }
 
     // Full screens slide in over the tabs (200ms, standard easing) and back out on Back.
     AnimatedContent(
@@ -222,14 +227,23 @@ fun SmsLedgerApp(store: LedgerStore) {
                             label = "tab",
                         ) { shown ->
                             when (shown) {
-                                Tab.Today -> TodayRoute(store, sheets, todayList, todayPadding, onOpen = { overlay = it }, onHistory = { tab = Tab.History }, onInsights = { tab = Tab.Insights }, onAdd = { sheets.adding = true })
-                                Tab.Insights -> InsightsRoute(store, padding, onDayClick = { day -> historyDay = day; tab = Tab.History })
-                                Tab.History -> HistoryRoute(store, sheets, padding, focusDay = historyDay, onFocusConsumed = { historyDay = null })
+                                Tab.Home -> TodayRoute(
+                                    store, sheets, todayList, todayPadding,
+                                    onOpen = { overlay = it },
+                                    onHistory = { activityFilters.clearFilters(); activityFilters.query = ""; tab = Tab.Activity },
+                                    onInsights = { tab = Tab.Insights },
+                                    onAdd = { sheets.adding = true },
+                                    // A tapped bank opens Activity on that account; Back returns to the same spot on Home.
+                                    onAccount = { row -> activityFilters.showOnly(row.activityLabel); tab = Tab.Activity },
+                                    onBudgets = { sheets.editingLimit = true },
+                                )
+                                Tab.Insights -> InsightsRoute(store, padding, onDayClick = { day -> historyDay = day; tab = Tab.Activity })
+                                Tab.Activity -> HistoryRoute(store, sheets, padding, activityFilters, activityList, focusDay = historyDay, onFocusConsumed = { historyDay = null })
                                 Tab.Settings -> SettingsRoute(store, notifier, sheets, padding, onOpen = { overlay = it })
                             }
                         }
                     }
-                    if (tab == Tab.Today) {
+                    if (tab == Tab.Home) {
                         QuickActionDock(
                             reviewCount = store.needs.size,
                             onAdd = { sheets.adding = true },

@@ -1,10 +1,5 @@
 package com.smsledger.ui.today
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +12,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.smsledger.core.ledger.AccountBalances
+import com.smsledger.core.money.formatRupees
+import com.smsledger.ui.components.Emphasis
+import com.smsledger.ui.components.LedgerButton
+import com.smsledger.ui.model.AccountRow
+import com.smsledger.ui.model.dayLabel
+import java.time.LocalDateTime
+import java.util.Locale
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,17 +43,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import com.smsledger.core.ledger.DaySpend
 import com.smsledger.core.limit.LimitStatus
-import com.smsledger.core.money.formatRupeesWhole
 import com.smsledger.ui.components.Chevron
 import com.smsledger.ui.components.GroupPosition
 import com.smsledger.ui.components.GroupedSection
-import com.smsledger.ui.components.LimitHero
 import com.smsledger.ui.components.RowDivider
 import com.smsledger.ui.components.SectionHeader
 import com.smsledger.ui.components.TransactionRow
-import com.smsledger.ui.components.WeekStrip
 import com.smsledger.ui.components.grouped
-import com.smsledger.ui.components.heroCard
 import com.smsledger.ui.model.Category
 import com.smsledger.ui.model.Tx
 import com.smsledger.ui.theme.LargeTitleStyle
@@ -56,8 +60,8 @@ import com.smsledger.ui.theme.Space
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-/** How many rows Home shows before "See all" (§7). */
-const val RECENT_ROWS = 10
+/** Home shows the three most recent payments, then "See all activity". */
+const val RECENT_ROWS = 3
 
 /** Everything Home needs, already computed. */
 data class TodayState(
@@ -76,7 +80,22 @@ data class TodayState(
     val overExplanation: String? = null,
     /** Things still to do after install; the card disappears when the list is empty. */
     val setup: List<SetupStep> = emptyList(),
+    /** Every confirmed account with its own balance, in the order the user confirmed them. */
+    val accounts: List<AccountRow> = emptyList(),
+    /** Accounts found but not confirmed yet; Home offers "Confirm accounts" when this is above zero. */
+    val unconfirmedAccounts: Int = 0,
+    /** Specific outstanding review actions ("Confirm 2 accounts"), only groups that have work. */
+    val reviewGroups: List<ReviewGroup> = emptyList(),
+    /** True when nothing has been added or detected yet: Home explains how to start. */
+    val fresh: Boolean = false,
+    /** False in the offline build, which has no SMS capture to turn on. */
+    val smsAvailable: Boolean = true,
 )
+
+/** One actionable group in Review: a label that says what to do, and how many items it holds. */
+data class ReviewGroup(val kind: ReviewKind, val label: String, val count: Int)
+
+enum class ReviewKind { ConfirmAccounts, PossibleTransfers, Categorise, Unreadable, Other }
 
 enum class SetupTarget { Needs, History }
 
@@ -99,6 +118,10 @@ fun TodayScreen(
     onTurnOnCapture: () -> Unit = {},
     onOpenInsights: () -> Unit = {},
     onAdd: () -> Unit = {},
+    onAccountClick: (AccountRow) -> Unit = {},
+    onOpenBudgets: () -> Unit = {},
+    onOpenReview: (ReviewKind) -> Unit = {},
+    onConfirmAccounts: () -> Unit = {},
 ) {
     val today = LocalDate.now()
     val c = LedgerTheme.colors
@@ -116,63 +139,109 @@ fun TodayScreen(
                         style = SectionStyle.copy(fontWeight = FontWeight.SemiBold),
                         color = c.textSecondary,
                     )
-                    Text("Today", style = LargeTitleStyle, color = c.text)
+                    Text("Home", style = LargeTitleStyle, color = c.text)
                 }
                 // The one filled action lives up here so it never covers a row's amount.
                 FilledIconButton(
                     onClick = onAdd,
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = c.accent, contentColor = c.onAccent),
-                ) { Icon(Icons.Outlined.Add, contentDescription = "Add transaction") }
+                ) { Icon(Icons.Outlined.Add, contentDescription = "Add payment") }
             }
         }
-        item(key = "hero") {
-            Column(Modifier.heroCard(state.status.level)) {
-                LimitHero(state.status, state.spentPaise, state.limitPaise, Modifier.padding(Space.XL))
-                state.overExplanation?.let {
+        // Accounts first: the first thing on screen is where the money is.
+        item(key = "accountsHeader") { SectionHeader("Accounts") }
+        if (state.accounts.isEmpty()) {
+            item(key = "accountsEmpty") {
+                GroupedSection {
+                    Column(Modifier.padding(Space.L), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+                        Text(
+                            if (state.fresh) "No accounts yet" else "No confirmed accounts",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Text(
+                            when {
+                                state.unconfirmedAccounts > 0 -> "Yella found ${state.unconfirmedAccounts} ${if (state.unconfirmedAccounts == 1) "account" else "accounts"} in your bank messages. Confirm the ones that are yours."
+                                !state.smsAvailable -> "Add a payment by hand with the + button. This build does not read bank SMS."
+                                state.captureOff -> "Add a payment by hand with the + button, or turn on bank SMS to fill this in automatically."
+                                else -> "Accounts appear here once bank SMS arrive, or you can add a payment by hand with the + button."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = c.textSecondary,
+                        )
+                        if (state.unconfirmedAccounts > 0) LedgerButton("Confirm accounts", onConfirmAccounts, emphasis = Emphasis.Primary)
+                        else if (state.captureOff) LedgerButton("Turn on bank SMS", onTurnOnCapture, emphasis = Emphasis.Outline)
+                    }
+                }
+            }
+        } else {
+            itemsIndexed(state.accounts, key = { _, row -> "account-${row.key}" }) { index, row ->
+                Column(Modifier.grouped(GroupPosition.of(index, state.accounts.size))) {
+                    if (index > 0) RowDivider()
+                    AccountBalanceRow(row, onClick = { onAccountClick(row) })
+                }
+            }
+            if (state.unconfirmedAccounts > 0) {
+                item(key = "confirmAccounts") {
                     Text(
-                        it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = c.textSecondary,
-                        modifier = Modifier.padding(start = Space.XL, end = Space.XL, bottom = Space.XL),
+                        "Confirm accounts (${state.unconfirmedAccounts} found)",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = c.accent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onConfirmAccounts)
+                            .defaultMinSize(minHeight = Size.Touch)
+                            .padding(horizontal = Space.Gutter + Space.L, vertical = Space.M),
                     )
                 }
             }
         }
-        if (state.week.isNotEmpty()) {
-            item(key = "week") {
-                GroupedSection(Modifier.padding(top = Space.L)) {
-                    Column(
-                        Modifier.fillMaxWidth().clickable(onClick = onOpenInsights).padding(Space.L),
-                        verticalArrangement = Arrangement.spacedBy(Space.S),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Last 7 days", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            Chevron()
-                        }
-                        WeekStrip(state.week, state.limitPaise)
+        // Today's spending and the daily limit together; tapping opens Budgets.
+        item(key = "spending") {
+            GroupedSection(Modifier.padding(top = Space.L)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenBudgets)
+                        .defaultMinSize(minHeight = Size.Row)
+                        .padding(horizontal = Space.L, vertical = Space.M),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Spent today", style = MaterialTheme.typography.bodyLarge)
+                        val over = (state.spentPaise - state.limitPaise).coerceAtLeast(0)
+                        Text(
+                            if (over > 0) "${formatRupees(over)} over your daily limit" else "${formatRupees((state.limitPaise - state.spentPaise).coerceAtLeast(0))} left of your daily limit",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (over > 0) c.over else c.textSecondary,
+                        )
+                        state.overExplanation?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
                     }
+                    Text(
+                        "${formatRupees(state.spentPaise)} of ${formatRupees(state.limitPaise)}",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                        textAlign = TextAlign.End,
+                    )
+                    Chevron(Modifier.padding(start = Space.S))
                 }
             }
         }
-        if (state.setup.isNotEmpty()) {
-            item(key = "setup") {
-                Column(Modifier.padding(top = Space.L)) {
-                    SectionHeader("Finish setting up", Modifier.padding(top = Space.S))
+        // Specific, answerable review actions; only groups that have work, each opening one decision.
+        if (state.reviewGroups.isNotEmpty()) {
+            item(key = "review") {
+                Column {
+                    SectionHeader("Needs your answer")
                     GroupedSection {
-                        state.setup.forEachIndexed { index, step ->
+                        state.reviewGroups.forEachIndexed { index, group ->
                             if (index > 0) RowDivider()
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clickable { if (step.target == SetupTarget.Needs) onOpenNeeds() else onOpenHistory() }
+                                    .clickable { onOpenReview(group.kind) }
                                     .defaultMinSize(minHeight = Size.Row)
                                     .padding(horizontal = Space.L, vertical = Space.M),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(step.title, style = MaterialTheme.typography.bodyLarge)
-                                    Text(step.subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
-                                }
+                                Text(group.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                                 Chevron()
                             }
                         }
@@ -180,35 +249,9 @@ fun TodayScreen(
                 }
             }
         }
-        item(key = "summary") {
-            GroupedSection(Modifier.padding(top = Space.L)) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenHistory)
-                        .defaultMinSize(minHeight = Size.Row)
-                        .padding(horizontal = Space.L, vertical = Space.M),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "${formatRupeesWhole(state.monthSpentPaise)} spent in ${today.format(DateTimeFormatter.ofPattern("MMMM"))}",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Chevron()
-                }
-                AnimatedVisibility(
-                    state.needsCount > 0,
-                    enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
-                    exit = fadeOut(motion.defaultEffectsSpec()) + shrinkVertically(motion.defaultSpatialSpec()),
-                ) {
-                    Column {
-                        RowDivider()
-                        NeedsEntryRow(state.needsCount, onOpenNeeds)
-                    }
-                }
-                if (state.captureOff) {
-                    RowDivider()
+        if (state.captureOff && state.accounts.isNotEmpty()) {
+            item(key = "captureOff") {
+                GroupedSection(Modifier.padding(top = Space.L)) {
                     Text(
                         "Automatic capture is off · Turn on",
                         style = MaterialTheme.typography.bodyLarge,
@@ -222,7 +265,7 @@ fun TodayScreen(
                 }
             }
         }
-        item(key = "recentHeader") { SectionHeader("Recent") }
+        item(key = "recentHeader") { SectionHeader("Recent payments") }
         val recent = state.recent.take(RECENT_ROWS)
         if (recent.isEmpty()) {
             item(key = "empty") {
@@ -247,7 +290,7 @@ fun TodayScreen(
                 Column(Modifier.grouped(GroupPosition.Last)) {
                     RowDivider()
                     Text(
-                        "See all",
+                        "See all activity",
                         style = MaterialTheme.typography.bodyLarge,
                         color = c.accent,
                         modifier = Modifier
@@ -259,7 +302,53 @@ fun TodayScreen(
                 }
             }
         }
-        // Room for the add button so it never covers the last row.
+        // Room for the quick-action dock so it never covers the last row.
         item(key = "fabSpace") { Spacer(Modifier.height(Size.Row + Space.XXL)) }
     }
+}
+
+/** One account: the bank's name and masked digits on the left, the balance right-aligned, and in words where it came from. */
+@Composable
+private fun AccountBalanceRow(row: AccountRow, onClick: () -> Unit) {
+    val c = LedgerTheme.colors
+    val balance = row.balance
+    val basis = AccountBalances.basisLabel(balance)
+    val updated = balance.asOf?.let { " · ${updatedLabel(it)}" }.orEmpty()
+    val amount = balance.paise?.let { formatRupees(it) }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClickLabel = "Show ${row.label} activity", onClick = onClick)
+            .defaultMinSize(minHeight = Size.Row)
+            .padding(horizontal = Space.L, vertical = Space.M)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "${row.label}. ${amount ?: "Balance unavailable"}. $basis$updated"
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(row.label, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (amount == null) "Balance unavailable" else "$basis$updated",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textSecondary,
+            )
+        }
+        Spacer(Modifier.width(Space.M))
+        if (amount != null) {
+            Text(
+                amount,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                textAlign = TextAlign.End,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** A short update stamp: "today 9:12 am", "yesterday", or "3 Dec". */
+internal fun updatedLabel(at: LocalDateTime, today: LocalDate = LocalDate.now()): String = when (at.toLocalDate()) {
+    today -> "today ${at.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)).lowercase(Locale.ENGLISH)}"
+    today.minusDays(1) -> "yesterday"
+    else -> dayLabel(at.toLocalDate(), today)
 }
