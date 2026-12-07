@@ -80,6 +80,7 @@ internal fun TodayRoute(
     onAdd: () -> Unit = {},
     onAccount: (AccountRow) -> Unit = {},
     onBudgets: () -> Unit = {},
+    onReview: (ReviewKind) -> Unit = {},
 ) {
     val spent = store.spentTodayPaise
     val status = limitStatus(spent, store.limitPaise)
@@ -120,7 +121,7 @@ internal fun TodayRoute(
         onTurnOnCapture = { onOpen(Overlay.Capture) },
         onAccountClick = onAccount,
         onOpenBudgets = onBudgets,
-        onOpenReview = { onOpen(Overlay.Needs) },
+        onOpenReview = onReview,
         onConfirmAccounts = { onOpen(if (store.needs.any { it is NeedsItem.NewAccount || it is NeedsItem.WhichAccount }) Overlay.Needs else Overlay.Accounts) },
     )
 }
@@ -198,6 +199,11 @@ internal fun SettingsRoute(store: LedgerStore, notifier: Notifier, sheets: Sheet
             notificationsAllowed = allowed,
             hasCrashReport = crashReport != null,
             lastScanMillis = store.lastScanMillis,
+            confirmedAccounts = store.accounts.count { it.mine },
+            unconfirmedAccounts = store.unconfirmedAccountCount,
+            smsPermissionDenied = BuildConfig.SMS_CAPTURE && store.automatic && !SmsAccess.granted(context),
+            countedCategories = store.categories.count { it.countsDaily },
+            totalCategories = store.categories.size,
         ),
         onEditLimit = { sheets.editingLimit = true },
         onOpenOwed = { onOpen(Overlay.Owed) },
@@ -232,9 +238,12 @@ internal fun LedgerStore.act(notifier: Notifier, action: LedgerStore.() -> Strin
 }
 
 @Composable
-internal fun NeedsRoute(store: LedgerStore, notifier: Notifier, sheets: SheetState, onBack: () -> Unit) {
+internal fun NeedsRoute(store: LedgerStore, notifier: Notifier, sheets: SheetState, group: ReviewKind? = null, onBack: () -> Unit) {
+    val groupLabel = group?.let { kind -> reviewGroups(store.needs, store::untaggedCount).firstOrNull { it.kind == kind }?.label }
     NeedsYouScreen(
-        items = store.needsNewestFirst,
+        title = groupLabel ?: if (group != null) "Review" else "To review",
+        scoped = group != null,
+        items = store.needsNewestFirst.filter { group == null || group.accepts(it) },
         isOlder = store::isOlderNeed,
         categories = store.categories,
         onBack = onBack,
@@ -363,4 +372,13 @@ private fun setupSteps(store: LedgerStore): List<SetupStep> = buildList {
         val target = if (store.needs.any { it is NeedsItem.NewPayee || it is NeedsItem.Bulk }) SetupTarget.Needs else SetupTarget.History
         add(SetupStep("Tag your payments", "$untagged recent ones have no category, so Insights can't group them", target))
     }
+}
+
+/** Which review cards belong to a Home group; [ReviewKind.Other] is everything not covered by the named groups. */
+internal fun ReviewKind.accepts(item: NeedsItem): Boolean = when (this) {
+    ReviewKind.ConfirmAccounts -> item is NeedsItem.NewAccount || item is NeedsItem.WhichAccount
+    ReviewKind.PossibleTransfers -> item is NeedsItem.PossibleTransfer
+    ReviewKind.Categorise -> item is NeedsItem.NewPayee || item is NeedsItem.Bulk
+    ReviewKind.Unreadable -> item is NeedsItem.Unreadable
+    ReviewKind.Other -> false
 }

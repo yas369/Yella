@@ -74,6 +74,7 @@ import com.smsledger.data.LedgerStore
 import com.smsledger.ui.onboarding.CaptureSetupFlow
 import com.smsledger.ui.onboarding.OnboardingFlow
 import com.smsledger.ui.history.ActivityFilters
+import com.smsledger.ui.today.ReviewKind
 import com.smsledger.ui.settings.AccountsScreen
 import com.smsledger.ui.settings.CategoriesScreen
 import com.smsledger.ui.settings.PrivacyScreen
@@ -135,6 +136,8 @@ fun SmsLedgerApp(store: LedgerStore) {
     val activityFilters = remember { ActivityFilters() }
     val activityList = rememberLazyListState()
     var overlay by rememberSaveable { mutableStateOf(Overlay.None) }
+    // Which Review group Home opened, so Review starts on one decision; null shows the whole queue.
+    var reviewGroup by remember { mutableStateOf<ReviewKind?>(null) }
     val haze = remember { HazeState() }
     val animationsOn = com.smsledger.ui.components.rememberAnimationsOn()
     val snackbar = remember { SnackbarHostState() }
@@ -198,7 +201,7 @@ fun SmsLedgerApp(store: LedgerStore) {
         Overlay.Privacy -> PrivacyScreen(com.smsledger.BuildConfig.SMS_CAPTURE, onBack = { overlay = Overlay.None })
         Overlay.Needs, Overlay.Owed -> Box(Modifier.fillMaxSize()) {
             if (shown == Overlay.Needs) {
-                NeedsRoute(store, notifier, sheets, onBack = { overlay = Overlay.None })
+                NeedsRoute(store, notifier, sheets, reviewGroup, onBack = { overlay = Overlay.None; reviewGroup = null })
             } else {
                 OwedRoute(store, notifier, onBack = { overlay = Overlay.None })
             }
@@ -230,6 +233,7 @@ fun SmsLedgerApp(store: LedgerStore) {
                                 Tab.Home -> TodayRoute(
                                     store, sheets, todayList, todayPadding,
                                     onOpen = { overlay = it },
+                                    onReview = { kind -> reviewGroup = kind; overlay = Overlay.Needs },
                                     onHistory = { activityFilters.clearFilters(); activityFilters.query = ""; tab = Tab.Activity },
                                     onInsights = { tab = Tab.Insights },
                                     onAdd = { sheets.adding = true },
@@ -247,7 +251,7 @@ fun SmsLedgerApp(store: LedgerStore) {
                         QuickActionDock(
                             reviewCount = store.needs.size,
                             onAdd = { sheets.adding = true },
-                            onReview = { overlay = Overlay.Needs },
+                            onReview = { reviewGroup = null; overlay = Overlay.Needs },
                             onInsights = { tab = Tab.Insights },
                             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = padding.calculateBottomPadding() + Space.M),
                         )

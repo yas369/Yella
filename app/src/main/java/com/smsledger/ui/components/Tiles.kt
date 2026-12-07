@@ -119,7 +119,7 @@ fun categoryGlyph(category: Category?): Glyph = when (category?.id) {
 /** The tile on a Settings row, picked from the row's title so call sites stay plain text. */
 fun settingGlyph(title: String): Glyph = when {
     title.startsWith("Daily limit") -> Glyph(Icons.Outlined.Speed, Orange)
-    title.startsWith("Categories") -> Glyph(Icons.Outlined.Apps, Indigo)
+    title.startsWith("Categories") || title.startsWith("Included") -> Glyph(Icons.Outlined.Apps, Indigo)
     title.startsWith("Owed") -> Glyph(Icons.Outlined.Savings, Green)
     title.startsWith("Accounts") -> Glyph(Icons.Outlined.AccountBalance, Blue)
     title.startsWith("Learned") -> Glyph(Icons.Outlined.Info, Teal)
