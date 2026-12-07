@@ -246,7 +246,55 @@ class LedgerStore(
             if (parts.size == 2) sightings.getOrPut(parts[0]) { HashSet() } += parts[1]
         }
         lentReminderMonth = prefs.lentReminderMonth.takeIf { it.isNotEmpty() }?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+        reconcilePendingBankAlerts()
         loaded = true
+    }
+
+    /** Replay only unresolved evidence, keeping processed inbox keys and answered reviews intact. */
+    private fun reconcilePendingBankAlerts() {
+        val unreadable = needs.filterIsInstance<NeedsItem.Unreadable>().filter {
+            it.accountKey != null && TransactionParser.parse(it.body) is ParseResult.Parsed
+        }
+        val possible = needs.filterIsInstance<NeedsItem.PossibleTransfer>()
+        if (unreadable.isEmpty() && possible.isEmpty()) return
+        write {
+            for (item in unreadable.sortedBy { it.at }) {
+                val account = mineAccounts.find { it.key == item.accountKey } ?: continue
+                val sms = RawSms("review-${item.id}", account.brand, item.body, item.at)
+                val result = SmsIngest.process(sms, context(sms, transactions.indices.toList(), emptyList()))
+                if (result is Outcome.Add && result.account.key == account.key) {
+                    val batch = mutableListOf<Tx>()
+                    add(sms, result, batch)
+                    batch.forEach(::insert)
+                    needs.remove(item)
+                } else if (result is Outcome.Skip && result.reason == com.smsledger.core.sms.SkipReason.Duplicate) {
+                    needs.remove(item)
+                }
+            }
+            val own = mineAccounts.map { it.key }.toSet()
+            for (item in possible) {
+                val out = transactions.find { it.id == item.outTxId } ?: continue
+                val into = transactions.find { it.id == item.inTxId } ?: continue
+                if (out.kind == TxKind.Transfer || into.kind == TxKind.Transfer) {
+                    needs.remove(item)
+                    continue
+                }
+                if (out.kind != TxKind.Spend || into.kind != TxKind.Income || out.excluded || into.excluded ||
+                    out.accountKey !in own || into.accountKey !in own) continue
+                fun candidate(tx: Tx) = Candidate(tx.id, tx.amountPaise, tx.direction(), tx.at, tx.accountKey!!,
+                    tx.upiRef ?: tx.sms?.let(Patterns::upiRef))
+                val candidates = transactions.filter { it.kind == TxKind.Spend && !it.excluded && it.accountKey in own && it.sms != null }
+                val match = com.smsledger.core.sms.TransferPairer.find(candidate(into), candidates.map(::candidate))
+                if (match?.confidence == Confidence.Auto && match.otherId == out.id) {
+                    transactions.replaceAll { tx ->
+                        if (tx.id == out.id || tx.id == into.id) changeTrackedRow(tx, tx.copy(kind = TxKind.Transfer)) else tx
+                    }
+                    needs.remove(item)
+                    needs.removeAll { it is NeedsItem.NewPayee && it.txId == out.id }
+                }
+            }
+            refreshBulk()
+        }
     }
 
     val today: LocalDate get() = clock().toLocalDate()
@@ -1166,6 +1214,7 @@ class LedgerStore(
         when (pairing?.confidence) {
             Confidence.Auto -> {
                 kind = TxKind.Transfer
+                needs.removeAll { it is NeedsItem.NewPayee && it.txId == pairing.otherId }
                 update(pairing.otherId, batch) { changeTrackedRow(it,it.copy(kind = TxKind.Transfer)) }
             }
             Confidence.Possible -> {
