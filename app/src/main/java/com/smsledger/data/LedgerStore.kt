@@ -387,6 +387,10 @@ class LedgerStore(
     fun insights(days: Int = 7, month: YearMonth = YearMonth.from(today)): InsightsSnapshot =
         Insights.snapshot(entries, today, days, notDaily, MANUAL, month)
 
+    /** Insights for one calendar week or month, [back] periods before the current one. */
+    fun periodSummary(kind: com.smsledger.core.ledger.PeriodKind, back: Int): com.smsledger.core.ledger.PeriodSummary =
+        com.smsledger.core.ledger.PeriodInsights.summarize(entries, com.smsledger.core.ledger.PeriodInsights.period(kind, today, back), today, MANUAL)
+
     /** The last 7 days as the daily limit counts them, for Home's week strip. */
     fun lastWeek(): List<com.smsledger.core.ledger.DaySpend> = Insights.lastDays(entries, today, 7, notDaily)
 

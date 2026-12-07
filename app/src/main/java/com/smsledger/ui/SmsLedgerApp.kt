@@ -135,6 +135,7 @@ fun SmsLedgerApp(store: LedgerStore) {
     // Activity's search, filters and scroll position live here so they survive tab switches and Back from a bank tap.
     val activityFilters = remember { ActivityFilters() }
     val activityList = rememberLazyListState()
+    val insightsSelection = remember { InsightsSelection() }
     var overlay by rememberSaveable { mutableStateOf(Overlay.None) }
     // Which Review group Home opened, so Review starts on one decision; null shows the whole queue.
     var reviewGroup by remember { mutableStateOf<ReviewKind?>(null) }
@@ -241,7 +242,11 @@ fun SmsLedgerApp(store: LedgerStore) {
                                     onAccount = { row -> activityFilters.showOnly(row.activityLabel); tab = Tab.Activity },
                                     onBudgets = { sheets.editingLimit = true },
                                 )
-                                Tab.Insights -> InsightsRoute(store, padding, onDayClick = { day -> historyDay = day; tab = Tab.Activity })
+                                Tab.Insights -> InsightsRoute(
+                                    store, padding, insightsSelection,
+                                    onDayClick = { day -> historyDay = day; tab = Tab.Activity },
+                                    onChooseCategories = { reviewGroup = ReviewKind.Categorise; overlay = Overlay.Needs },
+                                )
                                 Tab.Activity -> HistoryRoute(store, sheets, padding, activityFilters, activityList, focusDay = historyDay, onFocusConsumed = { historyDay = null })
                                 Tab.Settings -> SettingsRoute(store, notifier, sheets, padding, onOpen = { overlay = it })
                             }

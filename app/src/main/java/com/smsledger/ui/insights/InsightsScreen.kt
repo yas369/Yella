@@ -25,6 +25,13 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.smsledger.ui.components.Chevron
+import com.smsledger.ui.components.ConnectedChoice
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,8 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.smsledger.core.ledger.DaySpend
-import com.smsledger.core.ledger.InsightsSnapshot
-import com.smsledger.core.ledger.MonthSummary
+import com.smsledger.core.ledger.PeriodKind
+import com.smsledger.core.ledger.PeriodSummary
 import com.smsledger.core.money.formatRupees
 import com.smsledger.core.money.formatRupeesWhole
 import com.smsledger.ui.components.GroupedSection
@@ -55,99 +62,181 @@ import com.smsledger.ui.theme.MoneyStyles
 import com.smsledger.ui.theme.Size as Dims
 import com.smsledger.ui.theme.Space
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
 /** Everything the Insights tab needs, already computed. */
 data class InsightsState(
-    val snapshot: InsightsSnapshot,
+    val summary: PeriodSummary,
     val limitPaise: Long,
-    /** "October 2026": the month the summary, categories and accounts cover. */
-    val monthName: String,
-    /** "Last 7 days" for this month; "Last week of September" for a past one. */
-    val weekTitle: String,
     val canGoBack: Boolean,
     val canGoForward: Boolean,
 )
+
+/** "30 Nov – 6 Dec 2026" or "1 – 31 Dec 2026": the dates a period covers, written out. */
+internal fun periodDates(start: LocalDate, end: LocalDate): String {
+    val day = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    val full = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+    return when {
+        start.year != end.year -> "${start.format(full)} – ${end.format(full)}"
+        start.month == end.month -> "${start.dayOfMonth} – ${end.format(full)}"
+        else -> "${start.format(day)} – ${end.format(full)}"
+    }
+}
+
+private fun periodNoun(kind: PeriodKind) = if (kind == PeriodKind.Week) "week" else "month"
 
 private val BAR_AREA_HEIGHT = 110.dp
 private val BAR_LABEL_HEIGHT = 18.dp
 
 /**
- * Insights: the last 7 days against the daily limit (tap a day to see its transactions), the month
- * at a glance, and where the money went by category and by account. A month switcher steps back
- * through earlier months. Read-only; every figure comes from `core` (Insights).
+ * Insights: Week or Month (calendar periods with their dates written out), a daily spending chart with
+ * the daily limit marked, spent / received / daily average, and where the money went by category and
+ * account. Totals, bars and rows are all computed from the same debits in `core` (PeriodInsights), so
+ * they reconcile. Tap a day to see the payments behind it.
  */
 @Composable
 fun InsightsScreen(
     state: InsightsState,
+    kind: PeriodKind,
+    onKind: (PeriodKind) -> Unit,
     categoryName: (String?) -> String,
     contentPadding: PaddingValues,
-    onPreviousMonth: () -> Unit,
-    onNextMonth: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
     onDayClick: (LocalDate) -> Unit,
+    onChooseCategories: () -> Unit = {},
 ) {
-    val snapshot = state.snapshot
+    val s = state.summary
+    val c = LedgerTheme.colors
+    var showValues by rememberSaveable { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item(key = "statusBar") { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
         item(key = "title") {
             Text("Insights", style = LargeTitleStyle, modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.XL))
         }
-        item(key = "switcher") {
-            MonthSwitcher(state, onPreviousMonth, onNextMonth)
+        item(key = "kind") {
+            ConnectedChoice(
+                listOf("Week", "Month"),
+                kind.ordinal,
+                { onKind(PeriodKind.entries[it]) },
+                Modifier.padding(horizontal = Space.Gutter, vertical = Space.S),
+            )
         }
-        item(key = "weekHeader") { SectionHeader(state.weekTitle) }
-        item(key = "week") {
-            GroupedSection { WeekChart(snapshot.days, state.limitPaise, onDayClick, Modifier.padding(Space.L)) }
+        item(key = "switcher") { PeriodSwitcher(state, kind, onPrevious, onNext) }
+        item(key = "chartHeader") { SectionHeader("Spent each day") }
+        item(key = "chart") {
+            GroupedSection {
+                DayChart(s, state.limitPaise, kind, onDayClick, Modifier.padding(Space.L))
+                RowDivider()
+                Text(
+                    if (showValues) "Hide daily amounts" else "Show daily amounts",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = c.accent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showValues = !showValues }
+                        .defaultMinSize(minHeight = Dims.Touch)
+                        .padding(horizontal = Space.L, vertical = Space.M),
+                )
+                if (showValues) {
+                    // The same numbers as the bars, as text: small amounts and screen readers are covered.
+                    val values = s.days.filter { it.spentPaise > 0 }
+                    Column(Modifier.padding(horizontal = Space.L).padding(bottom = Space.M)) {
+                        if (values.isEmpty()) {
+                            Text("Nothing spent in this ${periodNoun(kind)}.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
+                        }
+                        values.forEach { day ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onDayClick(day.date) }.defaultMinSize(minHeight = Dims.Touch),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(day.date.format(DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                Text(formatRupees(day.spentPaise), style = MoneyStyles.Row)
+                            }
+                        }
+                    }
+                }
+            }
         }
-        item(key = "monthHeader") { SectionHeader(state.monthName) }
-        item(key = "month") { GroupedSection { MonthRows(snapshot.month) } }
+        item(key = "summaryHeader") { SectionHeader("This ${periodNoun(kind)}") }
+        item(key = "summary") {
+            GroupedSection {
+                ValueRow(
+                    "Spent",
+                    formatRupeesWhole(s.spentPaise),
+                    "Previous ${periodNoun(kind)} (${periodDates(s.previous.start, s.previous.end)}): ${formatRupeesWhole(s.previous.spentPaise)}",
+                )
+                RowDivider()
+                ValueRow("Received", formatRupeesWhole(s.receivedPaise))
+                RowDivider()
+                ValueRow(
+                    "Daily average",
+                    formatRupeesWhole(s.dailyAveragePaise),
+                    "Spent ÷ ${s.daysCounted} ${if (s.daysCounted == 1) "day" else "days"}" + if (s.daysCounted < s.days.size) " so far" else "",
+                )
+            }
+        }
+        if (s.allUncategorised) {
+            item(key = "choose") {
+                GroupedSection(Modifier.padding(top = Space.L)) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClick = onChooseCategories).defaultMinSize(minHeight = Dims.Row).padding(horizontal = Space.L, vertical = Space.M),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Choose categories for recent payments", style = MaterialTheme.typography.bodyLarge, color = c.accent, modifier = Modifier.weight(1f))
+                        Chevron()
+                    }
+                }
+            }
+        }
         item(key = "categoryHeader") { SectionHeader("By category") }
         item(key = "category") {
             GroupedSection {
-                ShareRows(snapshot.categories.map { Share(categoryName(it.categoryId), it.spentPaise, categoryGlyph(it.categoryId?.let { id -> Category(id, categoryName(id)) })) })
+                ShareRows(
+                    s.categories.map { Share(categoryName(it.categoryId), it.spentPaise, categoryGlyph(it.categoryId?.let { id -> Category(id, categoryName(id)) })) },
+                    emptyText = "Nothing spent in this ${periodNoun(kind)}.",
+                )
             }
         }
         item(key = "accountHeader") { SectionHeader("By account") }
         item(key = "account") {
             GroupedSection {
-                ShareRows(snapshot.accounts.map { Share(it.account, it.spentPaise, AccountGlyph) })
+                ShareRows(s.accounts.map { Share(it.account, it.spentPaise, AccountGlyph) }, emptyText = "Nothing spent in this ${periodNoun(kind)}.")
             }
         }
         item(key = "end") { Spacer(Modifier.height(Space.XXL)) }
     }
 }
 
+/** "‹  30 Nov – 6 Dec 2026  ›" with "Calendar week" beneath, so a week is never mistaken for a rolling seven days. */
 @Composable
-private fun MonthSwitcher(state: InsightsState, onPrevious: () -> Unit, onNext: () -> Unit) {
+private fun PeriodSwitcher(state: InsightsState, kind: PeriodKind, onPrevious: () -> Unit, onNext: () -> Unit) {
     val c = LedgerTheme.colors
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.S),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val period = state.summary.period
+    Row(Modifier.fillMaxWidth().padding(horizontal = Space.Gutter, vertical = Space.S), verticalAlignment = Alignment.CenterVertically) {
         Text(
             "‹",
             style = MaterialTheme.typography.headlineMedium,
             color = if (state.canGoBack) c.accent else c.divider,
             modifier = Modifier
-                .semantics { contentDescription = "Previous month" }
+                .semantics { contentDescription = "Previous ${periodNoun(kind)}" }
                 .clickable(enabled = state.canGoBack, onClick = onPrevious)
                 .defaultMinSize(minWidth = Dims.Touch, minHeight = Dims.Touch)
                 .padding(horizontal = Space.M),
             textAlign = TextAlign.Center,
         )
-        Text(
-            state.monthName,
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(periodDates(period.start, period.end), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Text(if (kind == PeriodKind.Week) "Calendar week, Monday to Sunday" else "Calendar month", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+        }
         Text(
             "›",
             style = MaterialTheme.typography.headlineMedium,
             color = if (state.canGoForward) c.accent else c.divider,
             modifier = Modifier
-                .semantics { contentDescription = "Next month" }
+                .semantics { contentDescription = "Next ${periodNoun(kind)}" }
                 .clickable(enabled = state.canGoForward, onClick = onNext)
                 .defaultMinSize(minWidth = Dims.Touch, minHeight = Dims.Touch)
                 .padding(horizontal = Space.M),
@@ -167,45 +256,49 @@ private fun shortRupees(paise: Long): String {
     }
 }
 
-/** Seven bars with their amounts on top and the limit as a dashed line. Tap a bar to open that day in History. */
+/**
+ * One bar per day with the daily limit as a dashed, labelled line. Weeks print each amount above its bar;
+ * months are too dense for that, so amounts are read from "Show daily amounts" or by tapping a bar. Every
+ * non-empty day keeps a visible minimum height, so a single large payment never hides the small ones.
+ */
 @Composable
-private fun WeekChart(days: List<DaySpend>, limitPaise: Long, onDayClick: (LocalDate) -> Unit, modifier: Modifier = Modifier) {
+private fun DayChart(summary: PeriodSummary, limitPaise: Long, kind: PeriodKind, onDayClick: (LocalDate) -> Unit, modifier: Modifier = Modifier) {
     val c = LedgerTheme.colors
+    val days = summary.days
     val top = maxOf(limitPaise, days.maxOfOrNull { it.spentPaise } ?: 0L).coerceAtLeast(1L)
-    val total = days.sumOf { it.spentPaise }
     val limitLine = c.textSecondary
     val chartHeight = BAR_AREA_HEIGHT + BAR_LABEL_HEIGHT
+    val today = LocalDate.now()
+    val description = days.joinToString("; ") { "${it.date.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH))} ${formatRupees(it.spentPaise)}" }
     Column(modifier) {
-        Text(formatRupeesWhole(total), style = MoneyStyles.Title)
-        Text("spent in 7 days, counting what uses your daily limit", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+        Text(formatRupeesWhole(summary.spentPaise), style = MoneyStyles.Title)
+        Text(
+            "spent ${periodDates(summary.period.start, summary.period.end)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = c.textSecondary,
+        )
         Spacer(Modifier.height(Space.M))
-        Box(Modifier.fillMaxWidth().height(chartHeight)) {
+        Box(Modifier.fillMaxWidth().height(chartHeight).semantics { contentDescription = "Daily spending. $description" }) {
             Row(Modifier.fillMaxSize()) {
                 days.forEach { day ->
                     val fraction = day.spentPaise.toFloat() / top
-                    val dayName = day.date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+                    val future = day.date.isAfter(today)
                     Column(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .semantics { contentDescription = "$dayName ${formatRupees(day.spentPaise)}. Tap to see these transactions." }
-                            .clickable { onDayClick(day.date) },
+                            .clickable(enabled = !future) { onDayClick(day.date) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom,
                     ) {
-                        if (day.spentPaise > 0) {
-                            Text(
-                                shortRupees(day.spentPaise),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = c.textSecondary,
-                                maxLines = 1,
-                                modifier = Modifier.height(BAR_LABEL_HEIGHT),
-                            )
+                        if (kind == PeriodKind.Week && day.spentPaise > 0) {
+                            Text(shortRupees(day.spentPaise), style = MaterialTheme.typography.labelSmall, color = c.textSecondary, maxLines = 1, modifier = Modifier.height(BAR_LABEL_HEIGHT))
                         }
                         Box(
                             Modifier
-                                .width(22.dp)
-                                .height(maxOf(2.dp, BAR_AREA_HEIGHT * fraction))
+                                .fillMaxWidth(if (kind == PeriodKind.Week) 0.6f else 0.7f)
+                                .widthIn(max = 22.dp)
+                                .height(if (day.spentPaise > 0) maxOf(3.dp, BAR_AREA_HEIGHT * fraction) else 2.dp)
                                 .background(
                                     if (day.spentPaise > 0) dayBarColor(day.spentPaise, limitPaise) else c.fill,
                                     RoundedCornerShape(4.dp),
@@ -217,45 +310,36 @@ private fun WeekChart(days: List<DaySpend>, limitPaise: Long, onDayClick: (Local
             Canvas(Modifier.fillMaxSize()) {
                 val areaPx = BAR_AREA_HEIGHT.toPx()
                 val y = size.height - areaPx * (limitPaise.toFloat() / top)
-                drawLine(
-                    limitLine,
-                    Offset(0f, y),
-                    Offset(size.width, y),
-                    strokeWidth = 1.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)),
-                )
+                drawLine(limitLine, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)))
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = Space.S)) {
             days.forEachIndexed { index, day ->
-                val isLast = index == days.lastIndex
+                val isToday = day.date == today
+                // Weeks label every day; months label the 1st, 8th, 15th, 22nd and 29th so labels never collide.
+                val label = when {
+                    kind == PeriodKind.Week -> if (isToday) "Today" else day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
+                    index % 7 == 0 -> day.date.dayOfMonth.toString()
+                    else -> ""
+                }
                 Text(
-                    if (isLast && day.date == LocalDate.now()) "Today" else day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH),
+                    label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isLast) c.text else c.textSecondary,
-                    fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isToday) c.text else c.textSecondary,
+                    fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
                     textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier.weight(1f),
                 )
             }
         }
         Text(
-            "Dashed line: your daily limit, ${formatRupees(limitPaise)}. Tap a bar for that day's transactions.",
+            "Dashed line: your daily limit, ${formatRupees(limitPaise)}. Tap a day for its payments.",
             style = MaterialTheme.typography.bodySmall,
             color = c.textSecondary,
             modifier = Modifier.padding(top = Space.S),
         )
-    }
-}
-
-@Composable
-private fun MonthRows(month: MonthSummary) {
-    Column {
-        ValueRow("Spent", formatRupeesWhole(month.spentPaise), "Last month ${formatRupeesWhole(month.lastMonthSpentPaise)}")
-        RowDivider()
-        ValueRow("Received", formatRupeesWhole(month.receivedPaise))
-        RowDivider()
-        ValueRow("Daily average", formatRupeesWhole(month.dailyAveragePaise))
     }
 }
 
@@ -279,10 +363,10 @@ private data class Share(val name: String, val paise: Long, val glyph: Glyph)
 
 /** Rows of name, amount and share of the total, each with a thin bar scaled to the largest row. */
 @Composable
-private fun ShareRows(rows: List<Share>) {
+private fun ShareRows(rows: List<Share>, emptyText: String = "Nothing spent.") {
     if (rows.isEmpty()) {
         Text(
-            "Nothing spent this month.",
+            emptyText,
             style = MaterialTheme.typography.bodyLarge,
             color = LedgerTheme.colors.textSecondary,
             modifier = Modifier.padding(Space.L),

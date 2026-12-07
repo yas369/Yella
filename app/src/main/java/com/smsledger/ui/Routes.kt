@@ -335,29 +335,39 @@ private fun requestPinWidget(context: Context): Boolean {
     return manager.requestPinAppWidget(ComponentName(context, LedgerWidgetReceiver::class.java), null, null)
 }
 
-/** How many months back the month switcher goes. */
+/** How many periods back the switcher goes. */
+private const val INSIGHTS_WEEKS_BACK = 52
 private const val INSIGHTS_MONTHS_BACK = 12
 
+/** Insights' Week/Month choice and how far back it is, kept above the tab so a tab switch does not reset it. */
+@Stable
+class InsightsSelection {
+    var kind by mutableStateOf(com.smsledger.core.ledger.PeriodKind.Week)
+    var back by mutableIntStateOf(0)
+
+    fun changeKind(next: com.smsledger.core.ledger.PeriodKind) { if (next != kind) { kind = next; back = 0 } }
+}
+
 @Composable
-internal fun InsightsRoute(store: LedgerStore, padding: PaddingValues, onDayClick: (LocalDate) -> Unit) {
-    var back by rememberSaveable { mutableIntStateOf(0) }
-    val month = YearMonth.from(store.today).minusMonths(back.toLong())
+internal fun InsightsRoute(store: LedgerStore, padding: PaddingValues, selection: InsightsSelection, onDayClick: (LocalDate) -> Unit, onChooseCategories: () -> Unit) {
+    val maxBack = if (selection.kind == com.smsledger.core.ledger.PeriodKind.Week) INSIGHTS_WEEKS_BACK else INSIGHTS_MONTHS_BACK
     // Recomputed whenever the ledger changes: reading store state inside the call subscribes to it.
     val state = InsightsState(
-        snapshot = store.insights(month = month),
+        summary = store.periodSummary(selection.kind, selection.back),
         limitPaise = store.limitPaise,
-        monthName = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)),
-        weekTitle = if (back == 0) "Last 7 days" else "Last week of ${month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}",
-        canGoBack = back < INSIGHTS_MONTHS_BACK,
-        canGoForward = back > 0,
+        canGoBack = selection.back < maxBack,
+        canGoForward = selection.back > 0,
     )
     InsightsScreen(
         state,
+        kind = selection.kind,
+        onKind = selection::changeKind,
         categoryName = { id -> store.category(id)?.name ?: "Uncategorised" },
         contentPadding = padding,
-        onPreviousMonth = { if (back < INSIGHTS_MONTHS_BACK) back++ },
-        onNextMonth = { if (back > 0) back-- },
+        onPrevious = { if (selection.back < maxBack) selection.back++ },
+        onNext = { if (selection.back > 0) selection.back-- },
         onDayClick = onDayClick,
+        onChooseCategories = onChooseCategories,
     )
 }
 
