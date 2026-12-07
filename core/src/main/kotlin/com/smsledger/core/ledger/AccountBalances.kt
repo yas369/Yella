@@ -48,16 +48,16 @@ data class AccountBalance(
 object AccountBalances {
 
     private val BALANCE = Regex(
-        """(?i)\b(?:avl\.?\s*bal(?:ance)?|available\s+(?:bal(?:ance)?)|(?:closing\s+|clr\.?\s*)?bal(?:ance)?)\s*[:.\-]?\s*(?:is\s+)?(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.\d{1,2})?)(?![\d.])""",
+        """(?i)\b(?:avl\.?\s*bal(?:ance)?|available\s+(?:bal(?:ance)?)|(?:closing\s+|clr\.?\s*)?bal(?:ance)?)\s*[:.\-]?\s*(?:is\s+)?(?:rs\.?|inr|₹)\s*(-?[0-9][0-9,]*(?:\.\d{1,2})?)(?![\d.])""",
     )
 
     /** The balance an SMS reports after its transaction, in paise, or null when it names none. */
     fun reportedIn(body: String?): Long? {
         if (body == null) return null
         val number = BALANCE.find(body)?.groupValues?.get(1) ?: return null
-        val paise = Patterns.toPaise(number)
+        val paise = Patterns.toPaise(number.removePrefix("-")) * if (number.startsWith("-")) -1 else 1
         // toPaise answers 0 for "not a usable amount"; a genuine zero balance is all zeros.
-        return if (paise != 0L || number.all { it == '0' || it == ',' || it == '.' }) paise else null
+        return if (paise != 0L || number.removePrefix("-").all { it == '0' || it == ',' || it == '.' }) paise else null
     }
 
     fun compute(movements: List<BalanceMovement>): AccountBalance {
