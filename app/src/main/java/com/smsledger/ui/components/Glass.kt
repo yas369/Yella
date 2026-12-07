@@ -14,6 +14,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -70,15 +73,16 @@ fun Modifier.glass(shape: Shape): Modifier {
  * list on Today. Each shows what it does; Review carries the number waiting.
  */
 @Composable
-fun QuickActionDock(reviewCount: Int, onAdd: () -> Unit, onReview: () -> Unit, onInsights: () -> Unit, modifier: Modifier = Modifier) {
+fun QuickActionDock(reviewCount: Int, onAdd: () -> Unit, onReview: () -> Unit, onInsights: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.glass(Radius.Pill).padding(horizontal = Space.S, vertical = Space.S),
-        horizontalArrangement = Arrangement.spacedBy(Space.XS),
+        modifier.fillMaxWidth().padding(horizontal = Space.M).glass(Radius.Pill).padding(horizontal = Space.S, vertical = Space.S),
+        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DockButton(Icons.Outlined.Add, "Add", filled = true, onClick = onAdd)
         DockButton(Icons.Outlined.Inbox, if (reviewCount > 0) "Review $reviewCount" else "Review", filled = false, onClick = onReview)
         DockButton(Icons.Outlined.BarChart, "Insights", filled = false, onClick = onInsights)
+        DockButton(Icons.Outlined.Settings, "Settings", filled = false, onClick = onSettings)
     }
 }
 
@@ -87,7 +91,7 @@ private fun DockButton(icon: ImageVector, label: String, filled: Boolean, onClic
     val c = LedgerTheme.colors
     val haptic = LocalHapticFeedback.current
     val contentColor = if (filled) c.onAccent else c.text
-    Row(
+    Column(
         Modifier
             .clip(Radius.Pill)
             .then(if (filled) Modifier.background(c.accent, Radius.Pill) else Modifier)
@@ -97,11 +101,10 @@ private fun DockButton(icon: ImageVector, label: String, filled: Boolean, onClic
             }
             .semantics { role = Role.Button }
             .defaultMinSize(minHeight = 44.dp)
-            .padding(horizontal = Space.M),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = Space.S, vertical = Space.XS),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.titleSmall, color = contentColor, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = contentColor, maxLines = 1)
     }
 }
