@@ -1,5 +1,9 @@
 package com.smsledger.ui.model
 
+import com.smsledger.core.ledger.AccountBalance
+import com.smsledger.core.sms.Direction
+import com.smsledger.core.sms.ParseResult
+import com.smsledger.core.sms.TransactionParser
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -40,6 +44,13 @@ data class Tx(
     }
 
     val date: LocalDate get() = at.toLocalDate()
+
+    /**
+     * True when the bank counted this row as money arriving. Self-transfer rows keep the direction of
+     * the message they came from; older ones without it are read from the SMS again.
+     */
+    val movesMoneyIn: Boolean get() = originalCredit == true || kind == TxKind.Income ||
+        (kind == TxKind.Transfer && originalCredit == null && (sms?.let(TransactionParser::parse) as? ParseResult.Parsed)?.direction == Direction.Credit)
 
     /** "9:12 am" */
     val time: String get() = at.format(TimeFormat).lowercase(Locale.ENGLISH)
@@ -143,4 +154,15 @@ data class Debtor(
     val since: String,
     val entries: List<LentEntry>,
     val outstandingPaise: Long,
+)
+
+/** One confirmed account on Home: the bank's name and masked digits, and where its balance comes from. */
+data class AccountRow(
+    /** Stable account key (`HDFCBK|4821`): the same last four digits at two banks are two accounts. */
+    val key: String,
+    /** "HDFC Bank ••4821", derived from the bank sender and masked digits; never a nickname. */
+    val label: String,
+    /** The label SMS-backed rows carry in [Tx.account], used to filter Activity to this account. */
+    val activityLabel: String,
+    val balance: AccountBalance,
 )

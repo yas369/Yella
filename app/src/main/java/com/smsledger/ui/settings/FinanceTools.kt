@@ -89,57 +89,101 @@ internal fun financeSummary(rows: List<Tx>, today: LocalDate): String = buildStr
     recurring.forEach { appendLine("${it.first().payee}  ${formatRupees(it.first().amountPaise)}") }
 }
 
+/** Expandable "Weekly and monthly summary" row for Spending: the totals, repeat payments and balances banks reported. */
 @Composable
-internal fun FinanceTools(rows: List<Tx>) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+internal fun SummaryRow(rows: List<Tx>) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var feedback by rememberSaveable { mutableStateOf("") }
-    fun export(uri: android.net.Uri?, excel: Boolean) {
-        if (uri == null) return
-        val snapshot = rows.toList()
-        scope.launch {
-            feedback = runCatching { withContext(Dispatchers.IO) {
-                val out = requireNotNull(context.contentResolver.openOutputStream(uri,"wt"))
-                out.use { if (excel) exportWorkbook(snapshot,it) else exportCsv(snapshot,it) }
-            } }.fold({ "Export complete" }, { "Could not write the export" })
+    Column {
+        ToolRow("Balances and repeat payments", "This week, this month, balances banks reported", onClick = { expanded = !expanded })
+        if (expanded) {
+            Text(
+                remember(rows.toList(), LocalDate.now()) { financeSummary(rows, LocalDate.now()) },
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = Space.L, vertical = Space.S),
+            )
         }
     }
-    val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { export(it,false) }
-    val xlsx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { export(it,true) }
+}
+
+/** Monthly budget: the current limit sits on the right of the row; tapping opens its editor. */
+@Composable
+internal fun MonthlyBudgetRow() {
+    val context = LocalContext.current
     val ledger = (context.applicationContext as com.smsledger.SmsLedgerApplication).store
     var budgetDialog by rememberSaveable { mutableStateOf(false) }
     var budgetText by rememberSaveable { mutableStateOf("") }
-    Column {
-        SectionHeader("Reports and budget")
-        GroupedSection {
-            ToolRow("Balances and repeat payments", "This week, this month, balances banks reported", onClick = { expanded = !expanded })
-            if (expanded) {
-                Text(
-                    remember(rows.toList(), LocalDate.now()) { financeSummary(rows, LocalDate.now()) },
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = Space.L, vertical = Space.S),
-                )
-            }
-            RowDivider()
-            ToolRow("Export CSV", "Every transaction, without SMS text", onClick = { csv.launch("Yella-ledger.csv") })
-            RowDivider()
-            ToolRow("Export Excel", "Same data as a spreadsheet", onClick = { xlsx.launch("Yella-ledger.xlsx") })
-            RowDivider()
-            ToolRow(
-                "Monthly budget",
-                if (ledger.monthlyBudget > 0L) "${formatRupees(ledger.monthlyBudget)} · remaining ${formatRupees(ledger.monthlyBudget - ledger.monthSpentPaise)}" else "Not set",
-                onClick = {
-                    budgetText = if (ledger.monthlyBudget == 0L) "" else java.math.BigDecimal.valueOf(ledger.monthlyBudget,2).toPlainString()
-                    budgetDialog = true
-                },
-            )
+    ToolRow(
+        "Monthly budget",
+        if (ledger.monthlyBudget > 0L) "${formatRupees((ledger.monthlyBudget - ledger.monthSpentPaise).coerceAtLeast(0))} left this month" else "Set a limit for the whole month",
+        value = if (ledger.monthlyBudget > 0L) formatRupees(ledger.monthlyBudget) else "Not set",
+        chevron = true,
+        onClick = {
+            budgetText = if (ledger.monthlyBudget == 0L) "" else java.math.BigDecimal.valueOf(ledger.monthlyBudget, 2).toPlainString()
+            budgetDialog = true
+        },
+    )
+    if (budgetDialog) AlertDialog(
+        onDismissRequest = { budgetDialog = false },
+        title = { Text("Monthly budget") },
+        text = { OutlinedTextField(budgetText, { if (it.matches(Regex("""[0-9]{0,8}(?:\.[0-9]{0,2})?"""))) budgetText = it }, label = { Text("Rupees (0 disables)") }) },
+        confirmButton = {
+            TextButton(onClick = {
+                ledger.changeMonthlyBudget(budgetText.toBigDecimalOrNull()?.movePointRight(2)?.toLong() ?: 0)
+                budgetDialog = false
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = { budgetDialog = false }) { Text("Cancel") } },
+    )
+}
+
+/**
+ * Privacy & data: app lock, encrypted backup (with the date of the last good one), restore (explained
+ * before any file is chosen), one Export action that asks CSV or Excel, the privacy policy and erase.
+ */
+@Composable
+internal fun PrivacyAndData(
+    rows: List<Tx>,
+    onOpenPrivacy: () -> Unit,
+    hasCrashReport: Boolean,
+    onCopyCrash: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var feedback by rememberSaveable { mutableStateOf("") }
+    var choosingFormat by rememberSaveable { mutableStateOf(false) }
+    fun export(uri: android.net.Uri?, excel: Boolean) {
+        if (uri == null) return
+        val snapshot = rows.toList()
+        feedback = "Exporting…"
+        scope.launch {
+            // "Export complete" only after the file is fully written.
+            feedback = runCatching {
+                withContext(Dispatchers.IO) {
+                    val out = requireNotNull(context.contentResolver.openOutputStream(uri, "wt"))
+                    out.use { if (excel) exportWorkbook(snapshot, it) else exportCsv(snapshot, it) }
+                }
+            }.fold({ "Export complete" }, { "Could not write the export" })
         }
-        SectionHeader("Backup and security")
+    }
+    val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { export(it, false) }
+    val xlsx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { export(it, true) }
+    Column {
+        SectionHeader("Privacy & data")
         GroupedSection {
+            AppLockRow(scope) { feedback = it }
+            RowDivider()
             ArchiveControls { feedback = it }
             RowDivider()
-            AppLockRow(scope) { feedback = it }
+            ToolRow("Export", "CSV or Excel, written on this phone without SMS text", chevron = true, onClick = { choosingFormat = true })
+            RowDivider()
+            ToolRow("Privacy policy", "What the app reads, keeps and never sends", chevron = true, onClick = onOpenPrivacy)
+            if (hasCrashReport) {
+                RowDivider()
+                ToolRow("Last crash report", "The app closed unexpectedly. Tap to copy the report.", onClick = onCopyCrash)
+            }
+            RowDivider()
+            ToolRow("Delete all data", "Erase every entry and setting and start over", danger = true, onClick = onDelete)
         }
         if (feedback.isNotBlank()) {
             Text(
@@ -150,17 +194,26 @@ internal fun FinanceTools(rows: List<Tx>) {
             )
         }
     }
-    if (budgetDialog) AlertDialog(onDismissRequest={ budgetDialog = false },title={ Text("Monthly budget") },
-        text={ OutlinedTextField(budgetText,{ if (it.matches(Regex("""[0-9]{0,8}(?:\.[0-9]{0,2})?"""))) budgetText = it },label={ Text("Rupees (0 disables)") }) },
-        confirmButton={ TextButton(onClick={
-            ledger.changeMonthlyBudget(budgetText.toBigDecimalOrNull()?.movePointRight(2)?.toLong() ?: 0)
-            budgetDialog = false
-        }) { Text("Save") } })
+    if (choosingFormat) AlertDialog(
+        onDismissRequest = { choosingFormat = false },
+        title = { Text("Export format") },
+        text = { Text("Every transaction is exported without the original SMS text.") },
+        confirmButton = { TextButton(onClick = { choosingFormat = false; xlsx.launch("Yella-ledger.xlsx") }) { Text("Excel") } },
+        dismissButton = { TextButton(onClick = { choosingFormat = false; csv.launch("Yella-ledger.csv") }) { Text("CSV") } },
+    )
 }
 
-/** One row of the reports and backup sections, styled like the rest of Settings. */
+/** One row of the Spending and Privacy & data groups: the current value sits on the right, an explanation only where it helps. */
 @Composable
-internal fun ToolRow(title: String, subtitle: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun ToolRow(
+    title: String,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    value: String? = null,
+    chevron: Boolean = false,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
     val c = LedgerTheme.colors
     Row(
         Modifier
@@ -173,8 +226,16 @@ internal fun ToolRow(title: String, subtitle: String? = null, enabled: Boolean =
         SquareTile(settingGlyph(title))
         Spacer(Modifier.width(Space.M))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) c.text else c.textSecondary)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (danger) c.over else if (enabled) c.text else c.textSecondary)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+        }
+        if (value != null) {
+            Spacer(Modifier.width(Space.S))
+            Text(value, style = MaterialTheme.typography.bodyLarge, color = c.textSecondary, maxLines = 1)
+        }
+        if (chevron) {
+            Spacer(Modifier.width(Space.S))
+            com.smsledger.ui.components.Chevron()
         }
     }
 }
@@ -185,8 +246,9 @@ private fun AppLockRow(scope: kotlinx.coroutines.CoroutineScope, message: (Strin
     run {
         var locked by remember { mutableStateOf(com.smsledger.DeviceLock.enabled(context)) }
         ToolRow(
-            if (locked) "Disable app lock" else "Enable app lock",
-            "Ask for fingerprint, face or phone PIN to open the app",
+            "App lock",
+            "Fingerprint, face or phone PIN to open the app. Tap to turn ${if (locked) "off" else "on"}.",
+            value = if (locked) "On" else "Off",
             onClick = {
                 val host = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
                     .filterIsInstance<androidx.fragment.app.FragmentActivity>().firstOrNull()
@@ -220,9 +282,33 @@ private fun ArchiveControls(message: (String) -> Unit) {
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         if (it != null) { selected = it.toString(); mode = "Restore" }
     }
-    ToolRow("Encrypted backup", "Save everything to one password-protected file", enabled = !busy, onClick = { backup.launch("Yella-backup.yella") })
+    val backupPrefs = remember { context.getSharedPreferences("yella_backup", android.content.Context.MODE_PRIVATE) }
+    var lastBackup by remember { mutableStateOf(backupPrefs.getLong("last", 0L)) }
+    var explainRestore by rememberSaveable { mutableStateOf(false) }
+    ToolRow(
+        "Encrypted backup",
+        "Save everything to one password-protected file",
+        enabled = !busy,
+        value = if (lastBackup > 0L) lastBackupText(lastBackup) else "No backup yet",
+        onClick = { backup.launch("Yella-backup.yella") },
+    )
     RowDivider()
-    ToolRow("Restore from backup", "Only into an empty ledger", enabled = !busy, onClick = { restore.launch(arrayOf("application/octet-stream","*/*")) })
+    ToolRow("Restore from backup", "Only into an empty ledger", enabled = !busy, chevron = true, onClick = { explainRestore = true })
+    if (explainRestore) AlertDialog(
+        onDismissRequest = { explainRestore = false },
+        title = { Text("Restore from backup") },
+        text = {
+            Text(
+                if (app.store.transactions.isEmpty()) "Restore fills an empty ledger from a backup file and its password. If the file or password is wrong, nothing changes."
+                else "Restore only works on an empty ledger, and this one has entries. Your data is untouched. To restore, first delete all data from Privacy & data, or install on a new phone.",
+            )
+        },
+        confirmButton = {
+            if (app.store.transactions.isEmpty()) TextButton(onClick = { explainRestore = false; restore.launch(arrayOf("application/octet-stream", "*/*")) }) { Text("Choose file") }
+            else TextButton(onClick = { explainRestore = false }) { Text("OK") }
+        },
+        dismissButton = { if (app.store.transactions.isEmpty()) TextButton(onClick = { explainRestore = false }) { Text("Cancel") } },
+    )
     if (mode.isNotEmpty()) AlertDialog(
         onDismissRequest = { if (!busy) { mode = ""; password = "" } },
         title = { Text(mode) },
@@ -249,6 +335,11 @@ private fun ArchiveControls(message: (String) -> Unit) {
                         } }
                         app.restoreEmpty(data)
                     }
+                    if (write) {
+                        val now = System.currentTimeMillis()
+                        backupPrefs.edit().putLong("last", now).apply()
+                        lastBackup = now
+                    }
                     message(if (write) "Backup saved" else "Ledger restored")
                 } catch (e: Exception) { message(if (write) "Backup could not be saved" else "Check the password, backup file and empty ledger requirement") }
                 finally { secret.fill(' '); password = ""; mode = ""; busy = false }
@@ -256,4 +347,10 @@ private fun ArchiveControls(message: (String) -> Unit) {
         }) { Text(if (busy) "Working…" else mode) } },
         dismissButton = { TextButton(enabled=!busy,onClick={ mode = ""; password = "" }) { Text("Cancel") } }
     )
+}
+
+/** "Today", "Yesterday" or "3 Dec" for the last successful backup. */
+private fun lastBackupText(millis: Long): String {
+    val day = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    return com.smsledger.ui.model.dayLabel(day)
 }

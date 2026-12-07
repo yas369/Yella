@@ -62,6 +62,10 @@ fun NeedsYouScreen(
     onBack: () -> Unit,
     actions: NeedsActions,
     untaggedCount: (String) -> Int,
+    /** "Confirm 2 accounts" when opened from one group on Home; "To review" for the whole queue. */
+    title: String = "To review",
+    /** True when the screen was opened on one group: finishing it shows a completion state. */
+    scoped: Boolean = false,
 ) {
     val c = LedgerTheme.colors
     val fast = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -71,7 +75,7 @@ fun NeedsYouScreen(
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("To review")
+                        Text(title)
                         AnimatedContent(items.size, transitionSpec = {
                             fadeIn(fast) togetherWith fadeOut(fast)
                         }, label = "reviewCount") { n ->
@@ -150,12 +154,23 @@ fun NeedsYouScreen(
                         BigChoice("Review them one by one", { includeOlder = true })
                     }
                 }
-                else -> Text(
-                    "Nothing to review.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = c.textSecondary,
-                    modifier = Modifier.padding(horizontal = Space.S, vertical = Space.L),
-                )
+                else -> Column(
+                    Modifier.fillMaxWidth().padding(vertical = Space.L),
+                    verticalArrangement = Arrangement.spacedBy(Space.M),
+                ) {
+                    Text(
+                        if (scoped) "All done" else "Nothing to review.",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(horizontal = Space.S),
+                    )
+                    Text(
+                        if (scoped) "Nothing is left in this group. Skipped items stay available from Home." else "New questions appear here when Yella needs your help.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = c.textSecondary,
+                        modifier = Modifier.padding(horizontal = Space.S),
+                    )
+                    BigChoice("Back to Home", onBack, emphasis = Emphasis.Primary)
+                }
             }
         }
     }

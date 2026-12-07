@@ -73,7 +73,11 @@ import com.smsledger.core.limit.limitStatus
 import com.smsledger.data.LedgerStore
 import com.smsledger.ui.onboarding.CaptureSetupFlow
 import com.smsledger.ui.onboarding.OnboardingFlow
+import com.smsledger.ui.history.ActivityFilters
+import com.smsledger.ui.today.ReviewKind
 import com.smsledger.ui.settings.AccountsScreen
+import com.smsledger.ui.settings.BudgetsScreen
+import com.smsledger.ui.settings.BudgetsState
 import com.smsledger.ui.settings.CategoriesScreen
 import com.smsledger.ui.settings.PrivacyScreen
 import com.smsledger.ui.settings.TemplatesScreen
@@ -83,14 +87,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** The four destinations, in order: Home, Activity, Insights, Settings. */
 enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
-    Today("Today", Icons.Outlined.Today, Icons.Filled.Today),
+    Home("Home", Icons.Outlined.Today, Icons.Filled.Today),
+    Activity("Activity", Icons.AutoMirrored.Outlined.ReceiptLong, Icons.AutoMirrored.Filled.ReceiptLong),
     Insights("Insights", Icons.Outlined.BarChart, Icons.Filled.BarChart),
-    History("History", Icons.AutoMirrored.Outlined.ReceiptLong, Icons.AutoMirrored.Filled.ReceiptLong),
     Settings("Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
 }
 
-enum class Overlay { None, Needs, Owed, Capture, Accounts, Templates, Categories, Privacy }
+enum class Overlay { None, Needs, Owed, Capture, Accounts, Templates, Categories, Privacy, Budgets }
 
 /** How long Undo stays on screen after a decision or edit (design.md §6). */
 private const val UNDO_MS = 5_000L
@@ -126,10 +131,16 @@ fun SmsLedgerApp(store: LedgerStore) {
         return
     }
 
-    var tab by rememberSaveable { mutableStateOf(Tab.Today) }
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     // A day tapped on the Insights chart: History opens showing just that day.
     var historyDay by remember { mutableStateOf<java.time.LocalDate?>(null) }
+    // Activity's search, filters and scroll position live here so they survive tab switches and Back from a bank tap.
+    val activityFilters = remember { ActivityFilters() }
+    val activityList = rememberLazyListState()
+    val insightsSelection = remember { InsightsSelection() }
     var overlay by rememberSaveable { mutableStateOf(Overlay.None) }
+    // Which Review group Home opened, so Review starts on one decision; null shows the whole queue.
+    var reviewGroup by remember { mutableStateOf<ReviewKind?>(null) }
     val haze = remember { HazeState() }
     val animationsOn = com.smsledger.ui.components.rememberAnimationsOn()
     val snackbar = remember { SnackbarHostState() }
@@ -143,7 +154,7 @@ fun SmsLedgerApp(store: LedgerStore) {
     LaunchedEffect(store.pendingAdd) {
         if (store.pendingAdd) {
             overlay = Overlay.None
-            tab = Tab.Today
+            tab = Tab.Home
             sheets.adding = true
             store.pendingAdd = false
         }
@@ -161,7 +172,7 @@ fun SmsLedgerApp(store: LedgerStore) {
     }
 
     BackHandler(enabled = overlay != Overlay.None) { overlay = Overlay.None }
-    BackHandler(enabled = overlay == Overlay.None && tab != Tab.Today) { tab = Tab.Today }
+    BackHandler(enabled = overlay == Overlay.None && tab != Tab.Home) { tab = Tab.Home }
 
     // Full screens slide in over the tabs (200ms, standard easing) and back out on Back.
     AnimatedContent(
@@ -189,11 +200,30 @@ fun SmsLedgerApp(store: LedgerStore) {
             TemplatesScreen(store.templates.values.toList(), onBack = { overlay = Overlay.None }) { key -> store.act(notifier) { forgetTemplate(key) } }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
+        Overlay.Budgets -> Box(Modifier.fillMaxSize()) {
+            BudgetsScreen(
+                state = BudgetsState(
+                    dailyLimitPaise = store.limitPaise,
+                    spentTodayPaise = store.spentTodayPaise,
+                    countedCategories = store.categories.count { it.countsDaily },
+                    totalCategories = store.categories.size,
+                    monthlyBudgetPaise = store.monthlyBudget,
+                    spentThisMonthPaise = store.monthSpentPaise,
+                    monthName = store.today.month.getDisplayName(java.time.format.TextStyle.FULL, androidx.compose.ui.platform.LocalLocale.current.platformLocale),
+                ),
+                onBack = { overlay = Overlay.None },
+                onEditDaily = { sheets.editingLimit = true },
+                onSaveMonthly = store::changeMonthlyBudget,
+                onChooseCategories = { overlay = Overlay.Categories },
+                onShowToday = { activityFilters.clearFilters(); activityFilters.query = ""; historyDay = store.today; overlay = Overlay.None; tab = Tab.Activity },
+                onShowMonth = { insightsSelection.changeKind(com.smsledger.core.ledger.PeriodKind.Month); overlay = Overlay.None; tab = Tab.Insights },
+            )
+        }
         Overlay.Categories -> CategoriesScreen(store.categories, onBack = { overlay = Overlay.None }, onSet = store::setCountsDaily)
         Overlay.Privacy -> PrivacyScreen(com.smsledger.BuildConfig.SMS_CAPTURE, onBack = { overlay = Overlay.None })
         Overlay.Needs, Overlay.Owed -> Box(Modifier.fillMaxSize()) {
             if (shown == Overlay.Needs) {
-                NeedsRoute(store, notifier, sheets, onBack = { overlay = Overlay.None })
+                NeedsRoute(store, notifier, sheets, reviewGroup, onBack = { overlay = Overlay.None; reviewGroup = null })
             } else {
                 OwedRoute(store, notifier, onBack = { overlay = Overlay.None })
             }
@@ -222,18 +252,32 @@ fun SmsLedgerApp(store: LedgerStore) {
                             label = "tab",
                         ) { shown ->
                             when (shown) {
-                                Tab.Today -> TodayRoute(store, sheets, todayList, todayPadding, onOpen = { overlay = it }, onHistory = { tab = Tab.History }, onInsights = { tab = Tab.Insights }, onAdd = { sheets.adding = true })
-                                Tab.Insights -> InsightsRoute(store, padding, onDayClick = { day -> historyDay = day; tab = Tab.History })
-                                Tab.History -> HistoryRoute(store, sheets, padding, focusDay = historyDay, onFocusConsumed = { historyDay = null })
+                                Tab.Home -> TodayRoute(
+                                    store, sheets, todayList, todayPadding,
+                                    onOpen = { overlay = it },
+                                    onReview = { kind -> reviewGroup = kind; overlay = Overlay.Needs },
+                                    onHistory = { activityFilters.clearFilters(); activityFilters.query = ""; tab = Tab.Activity },
+                                    onInsights = { tab = Tab.Insights },
+                                    onAdd = { sheets.adding = true },
+                                    // A tapped bank opens Activity on that account; Back returns to the same spot on Home.
+                                    onAccount = { row -> activityFilters.showOnly(row.activityLabel); tab = Tab.Activity },
+                                    onBudgets = { overlay = Overlay.Budgets },
+                                )
+                                Tab.Insights -> InsightsRoute(
+                                    store, padding, insightsSelection,
+                                    onDayClick = { day -> historyDay = day; tab = Tab.Activity },
+                                    onChooseCategories = { reviewGroup = ReviewKind.Categorise; overlay = Overlay.Needs },
+                                )
+                                Tab.Activity -> HistoryRoute(store, sheets, padding, activityFilters, activityList, focusDay = historyDay, onFocusConsumed = { historyDay = null })
                                 Tab.Settings -> SettingsRoute(store, notifier, sheets, padding, onOpen = { overlay = it })
                             }
                         }
                     }
-                    if (tab == Tab.Today) {
+                    if (tab == Tab.Home) {
                         QuickActionDock(
                             reviewCount = store.needs.size,
                             onAdd = { sheets.adding = true },
-                            onReview = { overlay = Overlay.Needs },
+                            onReview = { reviewGroup = null; overlay = Overlay.Needs },
                             onInsights = { tab = Tab.Insights },
                             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = padding.calculateBottomPadding() + Space.M),
                         )

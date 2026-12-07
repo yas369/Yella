@@ -3,7 +3,7 @@ package com.smsledger.core.sms
 enum class Direction { Debit, Credit }
 
 /** Why a message was ignored (logic.md §2 `ignore_reason`). */
-enum class SkipReason { Otp, NotCompleted, BalanceOnly, Promo, NoAccount, Duplicate, NoAmount }
+enum class SkipReason { Otp, NotCompleted, BalanceOnly, Promo, NoAccount, Duplicate, NoAmount, RoutineNotice }
 
 sealed interface ParseResult {
     /** Transaction-shaped (§8.0): passed the pre-filter, has a completed verb and an eligible amount. */
@@ -30,6 +30,16 @@ sealed interface ParseResult {
 object TransactionParser {
 
     private val OTP = Regex("""(?i)\b(otp|one[\s\-]time password|verification code)\b""")
+
+    /**
+     * Routine bank notices that move no money and need no answer: PIN set-up or change, and periodic
+     * turnover / statement summaries. Recognised here so they never reach Review as "unreadable".
+     */
+    private val ROUTINE_NOTICE = Regex(
+        """(?i)(\b(?:upi|atm|debit card|card|mpin|m-pin|net ?banking)\s*pin\b.*\b(?:set|changed|reset|generated|activated|updated)\b|""" +
+            """\b(?:set|changed|reset|generated|activated|updated)\b.*\b(?:upi|atm|debit card|card|mpin|m-pin)\s*pin\b|""" +
+            """\b(?:turn ?over|monthly summary|account summary)\b)""",
+    )
 
     // §5 row 2: something that has not happened. These words say so even when a completed verb
     // appears too ("Txn failed. Amount debited, if any, will be reversed").
@@ -124,7 +134,8 @@ object TransactionParser {
         prefilter(body)?.let { return ParseResult.Skipped(it) }
         // No figure that looks like money ("crossed the declared Annual Income", "UPI PIN set"): nothing to pick.
         if (!Patterns.hasMoneyLikeNumber(body)) return ParseResult.Skipped(SkipReason.NoAmount)
-        val verb = pick(verbs(body)) ?: return ParseResult.Unreadable
+        // A routine notice (PIN set-up, turnover) that quotes a figure has no verb; it is skipped, not asked about.
+        val verb = pick(verbs(body)) ?: return if (ROUTINE_NOTICE.containsMatchIn(body)) ParseResult.Skipped(SkipReason.RoutineNotice) else ParseResult.Unreadable
         // Promo wording with only a noun like "purchase" or "cashback" is not certain enough to count.
         if (!verb.strong && isPromo(body)) return ParseResult.Unreadable
         val amount = Patterns.transactionAmount(body, verb.at) ?: return ParseResult.Unreadable

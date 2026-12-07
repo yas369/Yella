@@ -10,7 +10,18 @@ object PayeeNames {
 
     private val OPAQUE_VPA = Regex("""(?i)^[0-9a-f]{16,}@[a-z0-9]+$""")
 
+    /** A bank sender header ("AD-HDFCBK", "VM-SLCBNK-S") is the bank talking, never a person. */
+    private val SENDER_ID = Regex("""^[A-Z]{2}-[A-Z0-9]{3,10}(-[A-Z])?$""")
+
+    /** An account reference ("XX4821", "A/c 4821", "••4821", a long account number) is the user's or a bank's, not a payee. */
+    private val ACCOUNT_REF = Regex("""(?i)^(?:(?:a/?c|acct|account)\.?\s*(?:no\.?\s*)?)?(?:[x*•]{1,}\s*)?\d{4,}$""")
+
+    /** Placeholders the app writes itself when a message or the user named nobody. */
+    private val PLACEHOLDERS = setOf("cash spend", "received", "payment", "unknown")
+
     fun isOpaque(payee: String): Boolean = OPAQUE_VPA.matches(payee.trim())
+
+    fun isPlaceholder(payee: String): Boolean = payee.trim().lowercase() in PLACEHOLDERS
 
     /** The text to show for [payee]: opaque handles read as "UPI payment". */
     fun display(payee: String): String = if (isOpaque(payee)) UPI_PAYMENT else payee
@@ -25,6 +36,9 @@ object PayeeNames {
             p != UPI_PAYMENT &&
             p !in accountLabels &&
             !isOpaque(p) &&
+            !isPlaceholder(p) &&
+            !SENDER_ID.matches(p) &&
+            !ACCOUNT_REF.matches(p) &&
             !p.all { it.isDigit() || it == '+' || it == ' ' }
     }
 }

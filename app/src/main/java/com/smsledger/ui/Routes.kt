@@ -27,9 +27,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.remember
 import com.smsledger.notify.LedgerNotifications
+import com.smsledger.ui.history.ActivityFilters
 import com.smsledger.ui.history.HistoryScreen
 import com.smsledger.ui.insights.InsightsScreen
 import com.smsledger.ui.insights.InsightsState
+import com.smsledger.ui.model.AccountRow
 import com.smsledger.ui.model.Category
 import com.smsledger.ui.model.NeedsItem
 import com.smsledger.ui.needs.NeedsActions
@@ -38,11 +40,14 @@ import com.smsledger.ui.needs.TeachSheet
 import com.smsledger.ui.owed.OwedScreen
 import com.smsledger.ui.settings.SettingsScreen
 import com.smsledger.ui.settings.SettingsState
-import com.smsledger.ui.sheets.AddExpenseSheet
+import com.smsledger.ui.sheets.AddPaymentSheet
+import com.smsledger.ui.sheets.PaymentKind
 import com.smsledger.ui.sheets.EditSheet
 import com.smsledger.ui.sheets.LimitSheet
 import com.smsledger.ui.today.SetupStep
 import com.smsledger.ui.today.SetupTarget
+import com.smsledger.ui.today.ReviewGroup
+import com.smsledger.ui.today.ReviewKind
 import com.smsledger.ui.today.TodayScreen
 import com.smsledger.ui.model.TxKind
 import com.smsledger.ui.today.TodayState
@@ -53,6 +58,7 @@ import java.time.format.TextStyle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.smsledger.ui.components.rowTitle
+import com.smsledger.ui.model.dayLabel
 import java.util.Locale
 
 /** Which sheet is open. Sheets float over every route, so their state lives above them. */
@@ -74,6 +80,9 @@ internal fun TodayRoute(
     onHistory: () -> Unit,
     onInsights: () -> Unit = {},
     onAdd: () -> Unit = {},
+    onAccount: (AccountRow) -> Unit = {},
+    onBudgets: () -> Unit = {},
+    onReview: (ReviewKind) -> Unit = {},
 ) {
     val spent = store.spentTodayPaise
     val status = limitStatus(spent, store.limitPaise)
@@ -83,6 +92,7 @@ internal fun TodayRoute(
     } else {
         null
     }
+    val accounts = store.accountRows
     TodayScreen(
         state = TodayState(
             status = status,
@@ -94,6 +104,11 @@ internal fun TodayRoute(
             week = store.lastWeek(),
             overExplanation = explain,
             setup = setupSteps(store),
+            accounts = accounts,
+            unconfirmedAccounts = store.unconfirmedAccountCount,
+            reviewGroups = reviewGroups(store.needs, store::untaggedCount),
+            fresh = accounts.isEmpty() && store.transactions.isEmpty(),
+            smsAvailable = BuildConfig.SMS_CAPTURE,
             // Only the sms build can turn capture on, so only it offers the row.
             captureOff = BuildConfig.SMS_CAPTURE && (!store.automatic || !SmsAccess.granted(LocalContext.current)),
         ),
@@ -106,18 +121,59 @@ internal fun TodayRoute(
         listState = listState,
         contentPadding = padding,
         onTurnOnCapture = { onOpen(Overlay.Capture) },
+        onAccountClick = onAccount,
+        onOpenBudgets = onBudgets,
+        onOpenReview = onReview,
+        onConfirmAccounts = { onOpen(if (store.needs.any { it is NeedsItem.NewAccount || it is NeedsItem.WhichAccount }) Overlay.Needs else Overlay.Accounts) },
     )
 }
 
 @Composable
-internal fun HistoryRoute(store: LedgerStore, sheets: SheetState, padding: PaddingValues, focusDay: LocalDate? = null, onFocusConsumed: () -> Unit = {}) {
+internal fun HistoryRoute(
+    store: LedgerStore,
+    sheets: SheetState,
+    padding: PaddingValues,
+    filters: ActivityFilters,
+    listState: LazyListState,
+    focusDay: LocalDate? = null,
+    onFocusConsumed: () -> Unit = {},
+) {
     HistoryScreen(
         store.transactions, store.categories,
         onTxClick = { sheets.editingTxId = it.id },
         contentPadding = padding,
+        filters = filters,
+        listState = listState,
+        transferPairs = store.transferPairs(),
+        accountLabels = store.accountRows.map { it.activityLabel }.ifEmpty { store.transactions.map { it.account }.distinct().sorted() },
         focusDay = focusDay,
         onFocusConsumed = onFocusConsumed,
     )
+}
+
+/**
+ * Review's outstanding work as groups that say what to do ("Confirm 2 accounts", "Check 1 possible
+ * transfer", "Categorise 3 payments"). A group is listed only when it has items.
+ */
+internal fun reviewGroups(needs: List<NeedsItem>, untaggedCount: (payee: String) -> Int = { 1 }): List<ReviewGroup> {
+    fun plural(n: Int, one: String, many: String) = if (n == 1) one else many
+    val accounts = needs.count { it is NeedsItem.NewAccount || it is NeedsItem.WhichAccount }
+    val transfers = needs.count { it is NeedsItem.PossibleTransfer }
+    // A "tag in one go" card stands for every untagged payment to that payee; a new payee is one payment.
+    val categorise = needs.sumOf { item ->
+        when (item) {
+            is NeedsItem.NewPayee -> 1
+            is NeedsItem.Bulk -> maxOf(1, untaggedCount(item.payee))
+            else -> 0
+        }
+    }
+    val unreadable = needs.count { it is NeedsItem.Unreadable }
+    return buildList {
+        if (accounts > 0) add(ReviewGroup(ReviewKind.ConfirmAccounts, "Confirm $accounts ${plural(accounts, "account", "accounts")}", accounts))
+        if (transfers > 0) add(ReviewGroup(ReviewKind.PossibleTransfers, "Check $transfers possible ${plural(transfers, "transfer", "transfers")}", transfers))
+        if (categorise > 0) add(ReviewGroup(ReviewKind.Categorise, "Categorise $categorise ${plural(categorise, "payment", "payments")}", categorise))
+        if (unreadable > 0) add(ReviewGroup(ReviewKind.Unreadable, "Read $unreadable ${plural(unreadable, "message", "messages")}", unreadable))
+    }
 }
 
 @Composable
@@ -145,6 +201,11 @@ internal fun SettingsRoute(store: LedgerStore, notifier: Notifier, sheets: Sheet
             notificationsAllowed = allowed,
             hasCrashReport = crashReport != null,
             lastScanMillis = store.lastScanMillis,
+            confirmedAccounts = store.accounts.count { it.mine },
+            unconfirmedAccounts = store.unconfirmedAccountCount,
+            smsPermissionDenied = BuildConfig.SMS_CAPTURE && store.automatic && !SmsAccess.granted(context),
+            countedCategories = store.categories.count { it.countsDaily },
+            totalCategories = store.categories.size,
         ),
         onEditLimit = { sheets.editingLimit = true },
         onOpenOwed = { onOpen(Overlay.Owed) },
@@ -179,9 +240,12 @@ internal fun LedgerStore.act(notifier: Notifier, action: LedgerStore.() -> Strin
 }
 
 @Composable
-internal fun NeedsRoute(store: LedgerStore, notifier: Notifier, sheets: SheetState, onBack: () -> Unit) {
+internal fun NeedsRoute(store: LedgerStore, notifier: Notifier, sheets: SheetState, group: ReviewKind? = null, onBack: () -> Unit) {
+    val groupLabel = group?.let { kind -> reviewGroups(store.needs, store::untaggedCount).firstOrNull { it.kind == kind }?.label }
     NeedsYouScreen(
-        items = store.needsNewestFirst,
+        title = groupLabel ?: if (group != null) "Review" else "To review",
+        scoped = group != null,
+        items = store.needsNewestFirst.filter { group == null || group.accepts(it) },
         isOlder = store::isOlderNeed,
         categories = store.categories,
         onBack = onBack,
@@ -207,18 +271,27 @@ internal fun OwedRoute(store: LedgerStore, notifier: Notifier, onBack: () -> Uni
         onBack = onBack,
         onRepaid = { debtor -> store.act(notifier) { markRepaid(debtor) } },
         onWriteOff = { debtor -> store.act(notifier) { writeOff(debtor) } },
+        linkable = store.linkableCredits().take(30).map { tx -> tx.id to "${formatRupees(tx.amountPaise)} · ${dayLabel(tx.date)} · ${rowTitle(tx)}" },
+        onLink = { debtor, txId -> store.act(notifier) { linkRepayment(txId, debtor.name) } },
     )
 }
 
 @Composable
 internal fun AppSheets(store: LedgerStore, notifier: Notifier, sheets: SheetState) {
     if (sheets.adding) {
-        AddExpenseSheet(
+        AddPaymentSheet(
             categories = store.categories,
+            accounts = store.accountRows,
             onDismiss = { sheets.adding = false },
-            onSave = { paise, kind, categoryId, payee ->
+            onSave = { payment ->
                 sheets.adding = false
-                store.act(notifier) { addManual(paise, kind, categoryId, payee) }
+                store.act(notifier) {
+                    when (payment.kind) {
+                        PaymentKind.Transfer -> addTransfer(payment.amountPaise, payment.accountKey.orEmpty(), payment.toAccountKey.orEmpty(), payment.date, payment.note)
+                        PaymentKind.Received -> addManual(payment.amountPaise, TxKind.Income, null, payment.payee, payment.accountKey, payment.date, payment.note)
+                        PaymentKind.Paid -> addManual(payment.amountPaise, TxKind.Spend, payment.categoryId, payment.payee, payment.accountKey, payment.date, payment.note)
+                    }
+                }
             },
         )
     }
@@ -239,9 +312,13 @@ internal fun AppSheets(store: LedgerStore, notifier: Notifier, sheets: SheetStat
             tx = tx,
             categories = store.categories,
             similarCount = store.similarCount(tx),
+            transferPartner = store.transferPartner(tx),
+            categoryName = store.category(tx.categoryId)?.name,
+            namedPayee = store.hasNamedPayee(tx),
+            similarSamples = store.similarSamples(tx),
             onDismiss = { sheets.editingTxId = null },
             onKind = { kind -> close { setKind(tx, kind) } },
-            onCategory = { categoryId, all -> close { setCategory(tx, categoryId, all) } },
+            onCategory = { categoryId, all, remember -> close { setCategory(tx, categoryId, all, remember) } },
             onExcluded = { excluded -> close { setExcluded(tx, excluded) } },
             onDetails = { amount, kind, payee -> close { editDetails(tx, amount, kind, payee) } },
         )
@@ -269,29 +346,39 @@ private fun requestPinWidget(context: Context): Boolean {
     return manager.requestPinAppWidget(ComponentName(context, LedgerWidgetReceiver::class.java), null, null)
 }
 
-/** How many months back the month switcher goes. */
+/** How many periods back the switcher goes. */
+private const val INSIGHTS_WEEKS_BACK = 52
 private const val INSIGHTS_MONTHS_BACK = 12
 
+/** Insights' Week/Month choice and how far back it is, kept above the tab so a tab switch does not reset it. */
+@Stable
+class InsightsSelection {
+    var kind by mutableStateOf(com.smsledger.core.ledger.PeriodKind.Week)
+    var back by mutableIntStateOf(0)
+
+    fun changeKind(next: com.smsledger.core.ledger.PeriodKind) { if (next != kind) { kind = next; back = 0 } }
+}
+
 @Composable
-internal fun InsightsRoute(store: LedgerStore, padding: PaddingValues, onDayClick: (LocalDate) -> Unit) {
-    var back by rememberSaveable { mutableIntStateOf(0) }
-    val month = YearMonth.from(store.today).minusMonths(back.toLong())
+internal fun InsightsRoute(store: LedgerStore, padding: PaddingValues, selection: InsightsSelection, onDayClick: (LocalDate) -> Unit, onChooseCategories: () -> Unit) {
+    val maxBack = if (selection.kind == com.smsledger.core.ledger.PeriodKind.Week) INSIGHTS_WEEKS_BACK else INSIGHTS_MONTHS_BACK
     // Recomputed whenever the ledger changes: reading store state inside the call subscribes to it.
     val state = InsightsState(
-        snapshot = store.insights(month = month),
+        summary = store.periodSummary(selection.kind, selection.back),
         limitPaise = store.limitPaise,
-        monthName = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)),
-        weekTitle = if (back == 0) "Last 7 days" else "Last week of ${month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}",
-        canGoBack = back < INSIGHTS_MONTHS_BACK,
-        canGoForward = back > 0,
+        canGoBack = selection.back < maxBack,
+        canGoForward = selection.back > 0,
     )
     InsightsScreen(
         state,
+        kind = selection.kind,
+        onKind = selection::changeKind,
         categoryName = { id -> store.category(id)?.name ?: "Uncategorised" },
         contentPadding = padding,
-        onPreviousMonth = { if (back < INSIGHTS_MONTHS_BACK) back++ },
-        onNextMonth = { if (back > 0) back-- },
+        onPrevious = { if (selection.back < maxBack) selection.back++ },
+        onNext = { if (selection.back > 0) selection.back-- },
         onDayClick = onDayClick,
+        onChooseCategories = onChooseCategories,
     )
 }
 
@@ -306,4 +393,13 @@ private fun setupSteps(store: LedgerStore): List<SetupStep> = buildList {
         val target = if (store.needs.any { it is NeedsItem.NewPayee || it is NeedsItem.Bulk }) SetupTarget.Needs else SetupTarget.History
         add(SetupStep("Tag your payments", "$untagged recent ones have no category, so Insights can't group them", target))
     }
+}
+
+/** Which review cards belong to a Home group; [ReviewKind.Other] is everything not covered by the named groups. */
+internal fun ReviewKind.accepts(item: NeedsItem): Boolean = when (this) {
+    ReviewKind.ConfirmAccounts -> item is NeedsItem.NewAccount || item is NeedsItem.WhichAccount
+    ReviewKind.PossibleTransfers -> item is NeedsItem.PossibleTransfer
+    ReviewKind.Categorise -> item is NeedsItem.NewPayee || item is NeedsItem.Bulk
+    ReviewKind.Unreadable -> item is NeedsItem.Unreadable
+    ReviewKind.Other -> false
 }

@@ -16,7 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
-import com.smsledger.core.ledger.PayeeNames
+import com.smsledger.core.ledger.PaymentTitles
+import com.smsledger.core.ledger.TitleKind
 import com.smsledger.core.money.formatRupees
 import com.smsledger.ui.model.Category
 import com.smsledger.ui.model.Tx
@@ -36,7 +37,17 @@ private const val STACK_FONT_SCALE = 1.5f
  * [showDay] adds the day to the caption for lists that aren't grouped by day.
  */
 @Composable
-fun TransactionRow(tx: Tx, category: Category?, onClick: () -> Unit, modifier: Modifier = Modifier, showDay: Boolean = false) {
+fun TransactionRow(
+    tx: Tx,
+    category: Category?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    showDay: Boolean = false,
+    /** Replaces the derived title, e.g. for a self-transfer shown once with both accounts. */
+    title: String = rowTitle(tx),
+    /** Replaces the derived caption (category · account · time). */
+    caption: String? = null,
+) {
     val c = LedgerTheme.colors
     val greyed = tx.kind == TxKind.Lent || tx.excluded
     val primary = if (greyed) c.lent else c.text
@@ -49,9 +60,9 @@ fun TransactionRow(tx: Tx, category: Category?, onClick: () -> Unit, modifier: M
     val stacked = LocalDensity.current.fontScale >= STACK_FONT_SCALE
     val payee: @Composable (Modifier) -> Unit = { m ->
         Column(m) {
-            Text(rowTitle(tx), style = MaterialTheme.typography.bodyLarge, color = primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                rowCaption(tx, category, showDay),
+                caption ?: rowCaption(tx, category, showDay),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.textSecondary,
                 maxLines = 1,
@@ -90,12 +101,18 @@ fun TransactionRow(tx: Tx, category: Category?, onClick: () -> Unit, modifier: M
 }
 
 /**
- * The name on the row: the payee, or a plain word when the message named none (the account
- * label is already in the caption, so it is never repeated as the title).
+ * The name on the row, built from direction and counterparty: "Paid RR PG FOR GENTS", "Received from
+ * Rahul S", or "UPI payment" / "Payment received" when the message named nobody. The account label is
+ * already in the caption, so it is never repeated as the title.
  */
 fun rowTitle(tx: Tx): String {
-    val payee = PayeeNames.display(tx.payee)
-    return if (payee.isBlank() || payee == tx.account) (if (tx.kind == TxKind.Income) "Received" else "Payment") else payee
+    val kind = when {
+        tx.kind == TxKind.Transfer -> TitleKind.Transfer
+        tx.kind == TxKind.Lent -> TitleKind.Lent
+        tx.kind == TxKind.Income -> TitleKind.Received
+        else -> TitleKind.Paid
+    }
+    return PaymentTitles.title(kind, tx.payee, setOf(tx.account))
 }
 
 /** "Rent · SLCBNK ••2721 · 3 Dec, 1:18 pm": category first, then where and when. */

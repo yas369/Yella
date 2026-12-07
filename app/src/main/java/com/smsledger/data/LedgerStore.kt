@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.smsledger.core.ledger.AccountBalances
+import com.smsledger.core.ledger.BalanceMovement
 import com.smsledger.core.ledger.CategoryRules
 import com.smsledger.core.ledger.Debt
 import com.smsledger.core.ledger.EntryKind
@@ -17,6 +19,9 @@ import com.smsledger.core.ledger.LedgerEntry
 import com.smsledger.core.ledger.LedgerMath
 import com.smsledger.core.ledger.LentBook
 import com.smsledger.core.ledger.PayeeNames
+import com.smsledger.core.ledger.TransferLeg
+import com.smsledger.core.ledger.TransferPair
+import com.smsledger.core.ledger.TransferPairs
 import com.smsledger.core.ledger.LentEventKind
 import com.smsledger.core.limit.AlertPolicy
 import com.smsledger.core.limit.LimitAlert
@@ -45,6 +50,7 @@ import com.smsledger.core.sms.SmsIngest
 import com.smsledger.core.sms.Templatizer
 import com.smsledger.core.sms.TransactionParser
 import java.time.Duration
+import com.smsledger.ui.model.AccountRow
 import com.smsledger.ui.model.Category
 import com.smsledger.ui.model.Debtor
 import com.smsledger.ui.model.LentEntry
@@ -381,6 +387,10 @@ class LedgerStore(
     fun insights(days: Int = 7, month: YearMonth = YearMonth.from(today)): InsightsSnapshot =
         Insights.snapshot(entries, today, days, notDaily, MANUAL, month)
 
+    /** Insights for one calendar week or month, [back] periods before the current one. */
+    fun periodSummary(kind: com.smsledger.core.ledger.PeriodKind, back: Int): com.smsledger.core.ledger.PeriodSummary =
+        com.smsledger.core.ledger.PeriodInsights.summarize(entries, com.smsledger.core.ledger.PeriodInsights.period(kind, today, back), today, MANUAL)
+
     /** The last 7 days as the daily limit counts them, for Home's week strip. */
     fun lastWeek(): List<com.smsledger.core.ledger.DaySpend> = Insights.lastDays(entries, today, 7, notDaily)
 
@@ -390,6 +400,61 @@ class LedgerStore(
         .maxByOrNull { it.amountPaise }
 
     val debtors: List<Debtor> get() = lentBook.owing.map { it.toDebtor() }
+
+    /**
+     * Every confirmed account with its own balance (Home §2). The anchor is the latest bank-reported
+     * balance on that account; later confirmed movements are applied once each. Rows marked "not a
+     * transaction" move nothing. Reading [transactions] here subscribes the caller, so Home recomputes
+     * after a correction or a late import.
+     */
+    val accountRows: List<AccountRow> get() = accounts.filter { it.mine }.map { state ->
+        val key = state.account.key
+        val movements = transactions.filter { it.accountKey == key }.map { tx ->
+            val credit = tx.movesMoneyIn
+            BalanceMovement(
+                id = tx.id,
+                at = tx.at,
+                amountPaise = tx.amountPaise,
+                credit = credit,
+                reportedBalancePaise = AccountBalances.reportedIn(tx.sms),
+                ignored = tx.excluded,
+                dedupeKey = tx.upiRef?.let { "$key|$it|${tx.amountPaise}|$credit" },
+            )
+        }
+        AccountRow(key, state.account.label, state.account.shortLabel, AccountBalances.compute(movements))
+    }
+
+    /**
+     * Accounts found in the inbox that the user has not answered about yet: Home offers "Confirm accounts".
+     * An account answered "not mine" is settled and is not counted.
+     */
+    val unconfirmedAccountCount: Int get() =
+        needs.count { it is NeedsItem.NewAccount } + (discovery?.accounts?.size ?: 0)
+
+    /**
+     * The row that completes a confirmed self-transfer, or null when [tx] is not half of a pair. Legs are
+     * paired by direction, amount, time and account (see [TransferPairs]), so a single hand-marked
+     * self-transfer stays a single row.
+     */
+    fun transferPartner(tx: Tx): Tx? {
+        if (tx.kind != TxKind.Transfer || tx.excluded) return null
+        return transferPairs().firstOrNull { it.out.id == tx.id || it.into.id == tx.id }
+            ?.let { pair -> transactions.firstOrNull { it.id == if (pair.out.id == tx.id) pair.into.id else pair.out.id } }
+    }
+
+    /** Confirmed self-transfers, each as one pair of legs. */
+    fun transferPairs(): List<TransferPair> = TransferPairs.pair(
+        transactions.filter { it.kind == TxKind.Transfer && !it.excluded }
+            .map { TransferLeg(it.id, it.at, it.amountPaise, it.movesMoneyIn, it.accountKey) },
+    )
+
+    /** A few payments to the same named payee, for the preview before a bulk category change. */
+    fun similarSamples(tx: Tx, limit: Int = 3): List<String> =
+        if (!hasNamedPayee(tx)) emptyList()
+        else transactions
+            .filter { it.kind == TxKind.Spend && !it.excluded && CategoryRules.payeeKey(it.payee) == CategoryRules.payeeKey(tx.payee) }
+            .take(limit)
+            .map { "${formatRupees(it.amountPaise)} · ${com.smsledger.ui.model.dayLabel(it.date, today)}" }
 
     /** Labels the app falls back to when a message names no payee, so they are never treated as one. */
     private val accountLabels: Set<String> get() =
@@ -479,8 +544,20 @@ class LedgerStore(
      * Money received from someone who owes you closes or reduces that debt instead of counting
      * as income (§9).
      */
-    fun addManual(amountPaise: Long, kind: TxKind, categoryId: String?, payee: String): String = write {
+    fun addManual(
+        amountPaise: Long,
+        kind: TxKind,
+        categoryId: String?,
+        payee: String,
+        accountKey: String? = null,
+        date: LocalDate? = null,
+        userNote: String = "",
+    ): String = write {
         val name = payee.trim().ifBlank { if (kind == TxKind.Income) "Received" else "Cash spend" }
+        val chosen = accounts.firstOrNull { it.mine && it.account.key == accountKey }?.account
+        // The chosen account's own label, so the row reads like one from its SMS; "Manual" when none.
+        val accountLabel = chosen?.shortLabel ?: MANUAL
+        val at = if (date == null || date == today) clock() else date.atTime(clock().toLocalTime())
         if (kind == TxKind.Income) {
             val owed = lentBook.outstanding(name)
             val (book, income) = lentBook.repay(name, amountPaise, today)
@@ -491,7 +568,8 @@ class LedgerStore(
                 income == 0L -> "Repaid"
                 else -> "Repaid ${formatRupees(repaid)} + income ${formatRupees(income)}"
             }
-            insert(Tx(nextId++, name, "Manual", clock(), amountPaise, TxKind.Income, note = note, repaymentPaise = repaid, originalCredit = true))
+            val fullNote = listOf(note, userNote.trim()).filter { it.isNotBlank() }.joinToString(" · ")
+            insert(Tx(nextId++, name, accountLabel, at, amountPaise, TxKind.Income, note = fullNote, accountKey = chosen?.key, repaymentPaise = repaid, originalCredit = true))
             return@write when {
                 repaid == 0L -> "Added ${formatRupees(amountPaise)} received"
                 repaid < owed -> "$name repaid ${formatRupees(repaid)} · ${formatRupees(owed - repaid)} still owed"
@@ -501,19 +579,35 @@ class LedgerStore(
         }
         val category = categoryId ?: CategoryRules.categoryFor(name, payeeRules)
         if (categoryId != null) payeeRules[CategoryRules.payeeKey(name)] = categoryId
-        insert(Tx(nextId++, name, "Manual", clock(), amountPaise, TxKind.Spend, category))
+        insert(Tx(nextId++, name, accountLabel, at, amountPaise, TxKind.Spend, category, note = userNote.trim(), accountKey = chosen?.key))
         if (categoryId == null && category != null) "Added ${formatRupees(amountPaise)} · tagged ${category(category)?.name}" else "Added ${formatRupees(amountPaise)}"
     }
 
+    /**
+     * Manual transfer between two of the user's confirmed accounts: a debit on the source and a credit on the
+     * destination, at the same time. Both rows are self-transfers, so neither counts as spending or income,
+     * and each account's balance moves by the amount.
+     */
+    fun addTransfer(amountPaise: Long, fromKey: String, toKey: String, date: LocalDate, userNote: String = ""): String = write {
+        val from = accounts.firstOrNull { it.mine && it.account.key == fromKey }?.account
+        val to = accounts.firstOrNull { it.mine && it.account.key == toKey }?.account
+        if (from == null || to == null || from == to || amountPaise <= 0) return@write ""
+        val at = if (date == today) clock() else date.atTime(clock().toLocalTime())
+        val note = userNote.trim()
+        insert(Tx(nextId++, "Transfer to ${to.shortLabel}", from.shortLabel, at, amountPaise, TxKind.Transfer, note = note, accountKey = from.key, originalCredit = false))
+        insert(Tx(nextId++, "Transfer from ${from.shortLabel}", to.shortLabel, at, amountPaise, TxKind.Transfer, note = note, accountKey = to.key, originalCredit = true))
+        "Moved ${formatRupees(amountPaise)} from ${from.shortLabel} to ${to.shortLabel}"
+    }
+
     /** Category from the edit sheet or Needs you. Always becomes the payee's rule (§11). */
-    fun setCategory(tx: Tx, categoryId: String, allLikeThis: Boolean): String = write {
+    fun setCategory(tx: Tx, categoryId: String, allLikeThis: Boolean, remember: Boolean = true): String = write {
         val target = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
         // A row with no real payee (account label, opaque handle) only ever tags itself.
         val named = hasNamedPayee(target)
         val widen = allLikeThis && named
         val updated = CategoryRules.apply(entries, target.toEntry(), categoryId, widen).associate { it.id to it.categoryId }
         transactions.replaceAll { it.copy(categoryId = updated[it.id]) }
-        if (named) payeeRules[CategoryRules.payeeKey(tx.payee)] = categoryId
+        if (named && remember) payeeRules[CategoryRules.payeeKey(tx.payee)] = categoryId
         val name = category(categoryId)
         val scope = if (widen) "all ${PayeeNames.display(tx.payee)} payments" else PayeeNames.display(tx.payee)
         val note = if (name?.countsDaily == false) " · not counted toward the daily limit" else ""
@@ -540,6 +634,32 @@ class LedgerStore(
             return replacement.copy(note = note,repaymentPaise = repaid)
         }
         return replacement.copy(repaymentPaise = 0,note = replacement.note.takeUnless { it.startsWith("Repaid") }.orEmpty())
+    }
+
+    /**
+     * Money received that could be someone paying you back: incoming credits not already counted as a repayment,
+     * newest first. Used by "Link a received payment" on Money owed.
+     */
+    fun linkableCredits(): List<Tx> = transactions
+        .filter { it.kind == TxKind.Income && !it.excluded && it.movesMoneyIn && (it.repaymentPaise ?: 0L) == 0L }
+        .sortedByDescending { it.at }
+
+    /**
+     * Counts an existing incoming payment as [person] repaying you. The same row is kept, so its account is credited
+     * once; it is renamed to the person, and the repayment (up to what is still owed) comes off their debt.
+     */
+    fun linkRepayment(txId: Long, person: String): String = write {
+        val current = transactions.firstOrNull { it.id == txId } ?: return@write ""
+        if (current.kind != TxKind.Income || current.excluded || (current.repaymentPaise ?: 0L) > 0L) return@write ""
+        val owed = lentBook.outstanding(person)
+        if (owed == 0L) return@write ""
+        val name = lentBook.debt(person)?.person ?: person
+        replace(changeTrackedRow(current, current.copy(payee = name)))
+        val left = lentBook.outstanding(person)
+        when {
+            left > 0 -> "$name repaid ${formatRupees(owed - left)} · ${formatRupees(left)} still owed"
+            else -> "$name paid back in full"
+        }
     }
 
     /** Lent / self-transfer toggles (§9). Marking lent opens a debt; un-marking removes it. */
@@ -955,7 +1075,8 @@ class LedgerStore(
             .map { Candidate(it.id, it.amountPaise, it.direction(), it.at, it.accountKey!!, it.upiRef, linked = it.kind == TxKind.Transfer) }
             .toList()
         val manual = near
-            .filter { it.accountKey == null && it.account == MANUAL && minutes(it) <= SmsDefaults.MANUAL_MERGE_HOURS * 60 }
+            // Hand-entered rows (no SMS behind them), with or without an account chosen, can merge with the bank message.
+            .filter { it.sms == null && minutes(it) <= SmsDefaults.MANUAL_MERGE_HOURS * 60 }
             .map { Candidate(it.id, it.amountPaise, it.direction(), it.at, MANUAL, payee = it.payee) }.toList()
         return IngestContext(
             senders = senders,

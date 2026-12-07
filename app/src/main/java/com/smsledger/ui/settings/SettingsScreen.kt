@@ -60,6 +60,14 @@ data class SettingsState(
     val hasCrashReport: Boolean = false,
     /** When the last inbox scan finished, in epoch millis; 0 when none has run. */
     val lastScanMillis: Long = 0L,
+    /** Accounts the user confirmed as theirs, and ones found but not answered yet. */
+    val confirmedAccounts: Int = 0,
+    val unconfirmedAccounts: Int = 0,
+    /** Capture was on but Android's SMS permission is off: Settings says so and links to the system screen. */
+    val smsPermissionDenied: Boolean = false,
+    /** How many categories count toward the daily limit, out of how many. */
+    val countedCategories: Int = 0,
+    val totalCategories: Int = 0,
 )
 
 /** Settings (§7): grouped sections of rows under small headers. Rows that open a screen end in a chevron. */
@@ -85,36 +93,94 @@ fun SettingsScreen(
 ) {
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var confirmManual by rememberSaveable { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + Space.XL)) {
         item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
         item {
             Text("Settings", style = LargeTitleStyle, modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.XL))
         }
         item {
-            Group("Spending") {
-                row { Setting("Daily limit", formatRupees(state.limitPaise), chevron = true, onClick = onEditLimit) }
-                row { Setting("Categories", "Which ones count toward the daily limit", chevron = true, onClick = onOpenCategories) }
-                row { Setting("Owed to you", "Money you've lent", chevron = true, onClick = onOpenOwed) }
+            Group("Appearance") {
+                row {
+                    val options = listOf(null, false, true)
+                    Column(Modifier.padding(horizontal = Space.L, vertical = Space.M)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Theme", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            Text(
+                                when (state.darkOverride) { null -> "System"; false -> "Light"; true -> "Dark" },
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = LedgerTheme.colors.textSecondary,
+                            )
+                        }
+                        ConnectedChoice(
+                            options = listOf("System", "Light", "Dark"),
+                            selectedIndex = options.indexOf(state.darkOverride),
+                            onSelect = { onDarkOverride(options[it]) },
+                            modifier = Modifier.padding(top = Space.S),
+                        )
+                    }
+                }
+                row { Setting("Home screen widget", "What's left today, without opening the app", chevron = true, onClick = onAddWidget) }
             }
         }
         item {
-            FinanceTools(transactions)
+            Group("Spending") {
+                row { Setting("Daily limit", "", value = formatRupees(state.limitPaise), chevron = true, onClick = onEditLimit) }
+                row { MonthlyBudgetRow() }
+                row {
+                    Setting(
+                        "Included categories",
+                        "Which categories count toward the daily limit",
+                        value = if (state.totalCategories > 0) "${state.countedCategories} of ${state.totalCategories}" else null,
+                        chevron = true,
+                        onClick = onOpenCategories,
+                    )
+                }
+                row { Setting("Owed to you", "Money you've lent", chevron = true, onClick = onOpenOwed) }
+                row { SummaryRow(transactions) }
+            }
         }
         item {
-            Group("SMS capture") {
+            Group("Accounts & SMS") {
                 if (!state.smsBuild) {
-                    row { Setting("Mode", "Manual only. This build doesn't read SMS; nothing is collected.", onClick = null) }
+                    row { Setting("Mode", "Manual only. This build doesn't read SMS; nothing is collected. Add payments with the + button.", onClick = null) }
                     return@Group
                 }
                 row {
                     SwitchSetting(
                         "Read bank SMS",
-                        if (state.automatic) "Automatic: transactions are added from bank SMS on this phone" + lastReadText(state.lastScanMillis) else "Manual: you add expenses yourself",
+                        if (state.automatic) "Capture is on: transactions are added from bank SMS on this phone" + lastReadText(state.lastScanMillis) else "Capture is off: you add payments yourself",
                         checked = state.automatic,
                     ) { on -> if (on) onTurnOnCapture() else confirmManual = true }
                 }
-                row { Setting("Accounts", if (state.accountCount == 0) "None yet" else "${state.accountCount} found · Mine or Not mine", chevron = true, onClick = onOpenAccounts) }
-                row { Setting("Learned messages", if (state.templateCount == 0) "None yet" else "${state.templateCount} message formats", chevron = true, onClick = onOpenTemplates) }
+                if (state.smsPermissionDenied) {
+                    row {
+                        Setting(
+                            "SMS permission is off",
+                            "Android is blocking Yella from reading bank messages. You can still add payments by hand.",
+                            value = "Open settings",
+                            onClick = { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null))) },
+                        )
+                    }
+                }
+                row {
+                    Setting(
+                        "Accounts",
+                        if (state.unconfirmedAccounts > 0) "${state.unconfirmedAccounts} detected, waiting for you to confirm" else "Confirm which accounts are yours",
+                        value = "${state.confirmedAccounts} confirmed",
+                        chevron = true,
+                        onClick = onOpenAccounts,
+                    )
+                }
+                row {
+                    Setting(
+                        "Learned messages",
+                        "Message formats you taught Yella. Each rule reads one bank format and decides amount and direction; removing it asks again next time.",
+                        value = if (state.templateCount == 0) "None" else "${state.templateCount}",
+                        chevron = true,
+                        onClick = onOpenTemplates,
+                    )
+                }
             }
         }
         item {
@@ -138,31 +204,13 @@ fun SettingsScreen(
             }
         }
         item {
-            Group("Appearance") {
-                row {
-                    val options = listOf(null, false, true)
-                    Column(Modifier.padding(horizontal = Space.L, vertical = Space.M)) {
-                        Text("Theme", style = MaterialTheme.typography.bodyLarge)
-                        ConnectedChoice(
-                            options = listOf("System", "Light", "Dark"),
-                            selectedIndex = options.indexOf(state.darkOverride),
-                            onSelect = { onDarkOverride(options[it]) },
-                            modifier = Modifier.padding(top = Space.S),
-                        )
-                    }
-                }
-                row { Setting("Home screen widget", "What's left today, without opening the app", chevron = true, onClick = onAddWidget) }
-            }
-        }
-        item {
-            Group("Your data") {
-                row { Setting("Stored on this phone only", "No account, no servers. The app has no internet access.", onClick = null) }
-                row { Setting("Privacy policy", "What the app reads, keeps and never sends", chevron = true, onClick = onOpenPrivacy) }
-                if (state.hasCrashReport) {
-                    row { Setting("Last crash report", "The app closed unexpectedly. Tap to copy the report.", onClick = onCopyCrash) }
-                }
-                row { Setting("Delete all data", "Erase every entry and setting and start over", danger = true) { confirmDelete = true } }
-            }
+            PrivacyAndData(
+                rows = transactions,
+                onOpenPrivacy = onOpenPrivacy,
+                hasCrashReport = state.hasCrashReport,
+                onCopyCrash = onCopyCrash,
+                onDelete = { confirmDelete = true },
+            )
         }
     }
     if (confirmManual) {
@@ -217,7 +265,7 @@ private fun Group(title: String, build: GroupScope.() -> Unit) {
 }
 
 @Composable
-private fun Setting(title: String, value: String, danger: Boolean = false, chevron: Boolean = false, onClick: (() -> Unit)?) {
+private fun Setting(title: String, detail: String, danger: Boolean = false, chevron: Boolean = false, value: String? = null, onClick: (() -> Unit)?) {
     val c = LedgerTheme.colors
     Row(
         Modifier
@@ -231,7 +279,12 @@ private fun Setting(title: String, value: String, danger: Boolean = false, chevr
         Spacer(Modifier.width(Space.M))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = if (danger) c.over else c.text)
-            Text(value, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+            if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+        }
+        // The current value stays on the right, so the list reads as label → value at a glance.
+        if (value != null) {
+            Spacer(Modifier.width(Space.S))
+            Text(value, style = MaterialTheme.typography.bodyLarge, color = c.textSecondary, maxLines = 1)
         }
         if (chevron) {
             Spacer(Modifier.width(Space.S))

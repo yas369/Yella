@@ -174,3 +174,22 @@ class TransactionParserTest {
         assertEquals(SkipReason.NoAmount, skipped("You have successfully set the UPI PIN for your slice bank account XXXX2721. Not you? Call 080-4832-9999 - slice"))
     }
 }
+
+class RoutineNoticeTest {
+    private fun skipped(body: String) = (TransactionParser.parse(body) as ParseResult.Skipped).reason
+
+    @Test fun `PIN set-up and turnover notices that quote a figure are skipped, not left for review`() {
+        assertEquals(SkipReason.RoutineNotice, skipped("Dear customer, your UPI PIN has been set successfully for A/c XX4821. Daily UPI limit is Rs 1,00,000."))
+        assertEquals(SkipReason.RoutineNotice, skipped("Your ATM PIN for debit card XX9911 was changed on 03-12-26. Daily withdrawal limit Rs 25,000."))
+        assertEquals(SkipReason.RoutineNotice, skipped("Monthly summary for A/c XX4821: turnover for Nov Rs 1,20,000."))
+    }
+
+    @Test fun `a completed debit is never swallowed by a notice line`() {
+        val result = TransactionParser.parse("Rs 250 debited from a/c XX4821 to swiggy@icici. UPI Ref 629114830271. Your UPI PIN was last changed 10 days ago.")
+        assertTrue(result is ParseResult.Parsed)
+    }
+
+    @Test fun `an unrecognised message with a figure is still unreadable, so it reaches Review`() {
+        assertEquals(ParseResult.Unreadable, TransactionParser.parse("A/c XX1234: outflow of 2000.00 noted towards 829341027731 -CUB"))
+    }
+}

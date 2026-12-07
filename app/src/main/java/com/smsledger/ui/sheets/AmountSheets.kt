@@ -5,7 +5,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.rememberDatePickerState
+import com.smsledger.ui.model.AccountRow
+import com.smsledger.ui.model.dayLabel
+import java.time.LocalDate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -39,21 +47,52 @@ import com.smsledger.ui.components.LedgerChip
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.unit.dp
 
-/** Manual entry (flows.md §6): one sheet, keypad first, everything else optional. */
+/** What the person is recording: money out, money in, or a move between two of their own accounts. */
+enum class PaymentKind(val label: String) { Paid("Paid"), Received("Received"), Transfer("Transfer") }
+
+/** One manual payment, as typed. [accountKey] null means cash or an account Yella doesn't track. */
+data class NewPayment(
+    val kind: PaymentKind,
+    val amountPaise: Long,
+    val payee: String,
+    val categoryId: String?,
+    val accountKey: String?,
+    /** Destination account of a [PaymentKind.Transfer]; [accountKey] is its source. */
+    val toAccountKey: String?,
+    val date: LocalDate,
+    val note: String,
+)
+
+/**
+ * Add payment: Paid, Received or Transfer. Paid asks "Paid to whom?", Received "Received from whom?"; both take
+ * an amount and an account. A transfer needs two different accounts. The date starts at today, and the
+ * amount is checked before saving. A second tap on Save while the first is being handled does nothing.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddExpenseSheet(
+fun AddPaymentSheet(
     categories: List<Category>,
+    accounts: List<AccountRow>,
     onDismiss: () -> Unit,
-    onSave: (amountPaise: Long, kind: TxKind, categoryId: String?, payee: String) -> Unit,
+    onSave: (NewPayment) -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
-    var received by rememberSaveable { mutableStateOf(false) }
+    var kind by rememberSaveable { mutableStateOf(PaymentKind.Paid) }
     var categoryId by rememberSaveable { mutableStateOf<String?>(null) }
     var payee by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    var fromKey by rememberSaveable { mutableStateOf(accounts.singleOrNull()?.key) }
+    var toKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var dateEpoch by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
+    var pickingDate by rememberSaveable { mutableStateOf(false) }
     var askDiscard by rememberSaveable { mutableStateOf(false) }
+    var saving by rememberSaveable { mutableStateOf(false) }
     val currentText by rememberUpdatedState(text)
     val paise = AmountInput.toPaise(text)
+    val date = LocalDate.ofEpochDay(dateEpoch)
+    val transfer = kind == PaymentKind.Transfer
+    val sameAccount = transfer && fromKey != null && fromKey == toKey
+    val canSave = paise > 0 && !saving && (!transfer || (fromKey != null && toKey != null && !sameAccount))
 
     // Swiping away with an amount typed asks first instead of silently losing it.
     val sheetState = rememberModalBottomSheetState(
@@ -69,47 +108,94 @@ fun AddExpenseSheet(
 
     ModalBottomSheet(onDismissRequest = { if (text.isEmpty()) onDismiss() else askDiscard = true }, sheetState = sheetState, containerColor = LedgerTheme.colors.surface, tonalElevation = 0.dp) {
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Space.L),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = Space.L),
             verticalArrangement = Arrangement.spacedBy(Space.M),
         ) {
             ConnectedChoice(
-                options = listOf("Spent", "Received"),
-                selectedIndex = if (received) 1 else 0,
-                onSelect = { received = it == 1 },
+                options = PaymentKind.entries.map { it.label },
+                selectedIndex = kind.ordinal,
+                onSelect = { kind = PaymentKind.entries[it] },
                 modifier = Modifier.padding(horizontal = Space.Gutter),
             )
             AmountReadout(text, Modifier.padding(vertical = Space.S))
-            OutlinedTextField(
-                value = payee,
-                onValueChange = { payee = it },
-                placeholder = { Text(if (received) "From whom? (optional)" else "Where? (optional)") },
-                singleLine = true,
-                shape = Radius.Control,
-                colors = fieldColors(),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.Gutter),
-            )
-            if (!received) {
+            if (!transfer) {
+                OutlinedTextField(
+                    value = payee,
+                    onValueChange = { payee = it },
+                    label = { Text(if (kind == PaymentKind.Received) "Received from whom?" else "Paid to whom?") },
+                    placeholder = { Text("Optional") },
+                    singleLine = true,
+                    shape = Radius.Control,
+                    colors = fieldColors(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Space.Gutter),
+                )
+            }
+            AccountChoice(if (transfer) "From account" else "Account", accounts, fromKey, allowNone = !transfer, noneLabel = "Cash or other") { fromKey = it }
+            if (transfer) {
+                AccountChoice("To account", accounts, toKey, allowNone = false, noneLabel = "") { toKey = it }
+                if (accounts.size < 2) {
+                    Text("A transfer needs two confirmed accounts.", style = MaterialTheme.typography.bodySmall, color = LedgerTheme.colors.textSecondary, modifier = Modifier.padding(horizontal = Space.Gutter))
+                } else if (sameAccount) {
+                    Text("Choose two different accounts.", style = MaterialTheme.typography.bodySmall, color = LedgerTheme.colors.over, modifier = Modifier.padding(horizontal = Space.Gutter))
+                }
+            }
+            if (kind == PaymentKind.Paid) {
                 CategoryChips(
                     categories, categoryId,
                     { category -> categoryId = if (categoryId == category.id) null else category.id },
                     Modifier.padding(horizontal = Space.Gutter),
                 )
             }
+            LedgerButton(
+                "Date: ${dayLabel(date)}",
+                { pickingDate = true },
+                Modifier.padding(horizontal = Space.Gutter),
+                emphasis = Emphasis.Outline,
+            )
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it },
+                label = { Text("Note") },
+                placeholder = { Text("Optional") },
+                singleLine = true,
+                shape = Radius.Control,
+                colors = fieldColors(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.Gutter),
+            )
             NumberPad(
                 onKey = { text = AmountInput.press(text, it) },
                 onBackspace = { text = AmountInput.backspace(text) },
                 modifier = Modifier.padding(horizontal = Space.L),
             )
             BigChoice(
-                if (paise > 0) "Save ${formatRupees(paise)}" else "Save",
-                { onSave(paise, if (received) TxKind.Income else TxKind.Spend, categoryId.takeUnless { received }, payee.trim()) },
+                if (paise > 0) "Save ${formatRupees(paise)}" else "Enter an amount",
+                {
+                    // Rapid taps: only the first one is handled, then the sheet closes.
+                    if (canSave) {
+                        saving = true
+                        onSave(NewPayment(kind, paise, payee.trim(), categoryId.takeIf { kind == PaymentKind.Paid }, fromKey, toKey.takeIf { transfer }, date, note.trim()))
+                    }
+                },
                 Modifier.padding(horizontal = Space.Gutter),
                 Emphasis.Primary,
-                enabled = paise > 0,
+                enabled = canSave,
             )
         }
     }
 
+    if (pickingDate) {
+        val pickerState = rememberDatePickerState(initialSelectedDateMillis = dateEpoch * 86_400_000L)
+        DatePickerDialog(
+            onDismissRequest = { pickingDate = false },
+            confirmButton = {
+                LedgerButton("Done", {
+                    pickerState.selectedDateMillis?.let { millis -> dateEpoch = minOf(millis / 86_400_000L, LocalDate.now().toEpochDay()) }
+                    pickingDate = false
+                }, emphasis = Emphasis.Text)
+            },
+            dismissButton = { LedgerButton("Cancel", { pickingDate = false }, emphasis = Emphasis.Quiet) },
+        ) { DatePicker(pickerState) }
+    }
     if (askDiscard) {
         AlertDialog(
             onDismissRequest = { askDiscard = false },
@@ -118,6 +204,18 @@ fun AddExpenseSheet(
             confirmButton = { LedgerButton("Discard", { askDiscard = false; onDismiss() }, emphasis = Emphasis.Text) },
             dismissButton = { LedgerButton("Keep editing", { askDiscard = false }, emphasis = Emphasis.Quiet) },
         )
+    }
+}
+
+/** Pick one confirmed account by name; optionally "no account" for cash. */
+@Composable
+private fun AccountChoice(title: String, accounts: List<AccountRow>, selected: String?, allowNone: Boolean, noneLabel: String, onSelect: (String?) -> Unit) {
+    Column(Modifier.padding(horizontal = Space.Gutter), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+        Text(title, style = MaterialTheme.typography.bodySmall, color = LedgerTheme.colors.textSecondary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S), verticalArrangement = Arrangement.spacedBy(Space.S)) {
+            if (allowNone) LedgerChip(noneLabel, selected == null) { onSelect(null) }
+            accounts.forEach { row -> LedgerChip(row.label, selected == row.key) { onSelect(row.key) } }
+        }
     }
 }
 
