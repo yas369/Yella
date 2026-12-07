@@ -28,3 +28,23 @@ class PayeeNamesTest {
         assertEquals("rahul.s@okaxis", PayeeNames.display("rahul.s@okaxis"))
     }
 }
+
+class PayeeNamesSenderTest {
+    private val labels = setOf("SLCBNK ••2721")
+
+    @Test
+    fun `bank sender ids, account numbers and app placeholders are not people`() {
+        assertFalse(PayeeNames.isNamed("AD-HDFCBK", labels))
+        assertFalse(PayeeNames.isNamed("VM-SLCBNK-S", labels))
+        assertFalse(PayeeNames.isNamed("XX4821", labels))
+        assertFalse(PayeeNames.isNamed("A/c 4821", labels))
+        assertFalse(PayeeNames.isNamed("50100123456789", labels))
+        assertFalse(PayeeNames.isNamed("Cash spend", labels))
+    }
+
+    @Test
+    fun `names that merely resemble those stay named`() {
+        assertTrue(PayeeNames.isNamed("Ravi AB", labels))
+        assertTrue(PayeeNames.isNamed("7-Eleven", labels))
+    }
+}
