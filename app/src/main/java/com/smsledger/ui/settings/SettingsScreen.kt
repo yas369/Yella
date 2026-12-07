@@ -1,5 +1,7 @@
 package com.smsledger.ui.settings
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.smsledger.ui.components.TitleScroll
 import com.smsledger.ui.components.settingGlyph
 import com.smsledger.ui.components.SquareTile
 import androidx.compose.foundation.clickable
@@ -94,7 +96,9 @@ fun SettingsScreen(
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var confirmManual by rememberSaveable { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + Space.XL)) {
+    val listState = rememberLazyListState()
+    TitleScroll("Settings", listState)
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + Space.XL)) {
         item { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
         item {
             Text("Settings", style = LargeTitleStyle, modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.XL))

@@ -1,5 +1,7 @@
 package com.smsledger.ui.today
 
+import com.smsledger.ui.components.TitleScroll
+import com.smsledger.ui.components.SwipeActionRow
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -138,6 +140,7 @@ fun TodayScreen(
     val today = LocalDate.now()
     val c = LedgerTheme.colors
     
+    TitleScroll("Home", listState)
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         item(key = "statusBar") { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
         item(key = "title") {
@@ -275,7 +278,9 @@ fun TodayScreen(
             itemsIndexed(recent, key = { _, tx -> tx.id }) { index, tx ->
                 Column(Modifier.animateItem().grouped(GroupPosition.of(index, recent.size + 1))) {
                     if (index > 0) RowDivider()
-                    TransactionRow(tx, categoryOf(tx.categoryId), onClick = { onTxClick(tx) }, showDay = true)
+                    SwipeActionRow(tx, onEdit = { onTxClick(tx) }) {
+                        TransactionRow(tx, categoryOf(tx.categoryId), onClick = { onTxClick(tx) }, showDay = true)
+                    }
                 }
             }
             item(key = "seeAll") {
