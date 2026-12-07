@@ -36,6 +36,7 @@ import com.smsledger.core.money.formatRupees
 import com.smsledger.ui.components.Emphasis
 import com.smsledger.ui.components.LedgerButton
 import com.smsledger.ui.theme.LedgerTheme
+import com.smsledger.ui.theme.Size
 import com.smsledger.ui.theme.Space
 
 /** Everything the Budgets screen shows; amounts are paise. A monthly budget of 0 means "not set". */
@@ -151,7 +152,7 @@ private fun BudgetRow(label: String, detail: String?, value: String, action: Str
     Row(
         Modifier.fillMaxWidth().then(clickable)
             .semantics { contentDescription = listOfNotNull(label, value, detail, action).joinToString(", ") }
-            .defaultMinSize(minHeight = com.smsledger.ui.theme.Dims.Row)
+            .defaultMinSize(minHeight = Size.Row)
             .padding(vertical = Space.M),
         verticalAlignment = Alignment.CenterVertically,
     ) {
