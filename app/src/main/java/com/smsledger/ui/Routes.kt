@@ -58,6 +58,7 @@ import java.time.format.TextStyle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.smsledger.ui.components.rowTitle
+import com.smsledger.ui.model.dayLabel
 import java.util.Locale
 
 /** Which sheet is open. Sheets float over every route, so their state lives above them. */
@@ -270,6 +271,8 @@ internal fun OwedRoute(store: LedgerStore, notifier: Notifier, onBack: () -> Uni
         onBack = onBack,
         onRepaid = { debtor -> store.act(notifier) { markRepaid(debtor) } },
         onWriteOff = { debtor -> store.act(notifier) { writeOff(debtor) } },
+        linkable = store.linkableCredits().take(30).map { tx -> tx.id to "${formatRupees(tx.amountPaise)} · ${dayLabel(tx.date)} · ${rowTitle(tx)}" },
+        onLink = { debtor, txId -> store.act(notifier) { linkRepayment(txId, debtor.name) } },
     )
 }
 

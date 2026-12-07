@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -51,10 +53,19 @@ import com.smsledger.ui.theme.Space
 
 /** Owed to you (§7): one row per person; tap to see their entries, then Mark repaid or Write off. */
 @Composable
-fun OwedScreen(debtors: List<Debtor>, onBack: () -> Unit, onRepaid: (Debtor) -> Unit, onWriteOff: (Debtor) -> Unit) {
+fun OwedScreen(
+    debtors: List<Debtor>,
+    onBack: () -> Unit,
+    onRepaid: (Debtor) -> Unit,
+    onWriteOff: (Debtor) -> Unit,
+    /** Incoming payments that could be a repayment, as (id, label such as "₹500 · 3 Dec · UPI payment"). */
+    linkable: List<Pair<Long, String>> = emptyList(),
+    onLink: (Debtor, Long) -> Unit = { _, _ -> },
+) {
     val c = LedgerTheme.colors
     var expandedId by rememberSaveable { mutableStateOf<Long?>(null) }
     var confirmWriteOff by rememberSaveable { mutableStateOf<Long?>(null) }
+    var linkingId by rememberSaveable { mutableStateOf<Long?>(null) }
     Scaffold(
         containerColor = c.bg,
         topBar = {
@@ -90,10 +101,26 @@ fun OwedScreen(debtors: List<Debtor>, onBack: () -> Unit, onRepaid: (Debtor) -> 
                         onToggle = { expandedId = if (expandedId == debtor.id) null else debtor.id },
                         onRepaid = { onRepaid(debtor) },
                         onWriteOff = { confirmWriteOff = debtor.id },
+                        onLink = if (linkable.isEmpty()) null else ({ linkingId = debtor.id }),
                     )
                 }
             }
         }
+    }
+    debtors.firstOrNull { it.id == linkingId }?.let { debtor ->
+        AlertDialog(
+            onDismissRequest = { linkingId = null },
+            title = { Text("Which payment was from ${debtor.name}?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("It will count as a repayment instead of income. The account is still credited once.", style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                    linkable.forEach { (id, label) ->
+                        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth().clickable { linkingId = null; onLink(debtor, id) }.padding(vertical = Space.M))
+                    }
+                }
+            },
+            confirmButton = { LedgerButton("Cancel", { linkingId = null }, emphasis = Emphasis.Quiet) },
+        )
     }
     debtors.firstOrNull { it.id == confirmWriteOff }?.let { debtor ->
         AlertDialog(
@@ -107,7 +134,7 @@ fun OwedScreen(debtors: List<Debtor>, onBack: () -> Unit, onRepaid: (Debtor) -> 
 }
 
 @Composable
-private fun DebtorRow(debtor: Debtor, expanded: Boolean, onToggle: () -> Unit, onRepaid: () -> Unit, onWriteOff: () -> Unit) {
+private fun DebtorRow(debtor: Debtor, expanded: Boolean, onToggle: () -> Unit, onRepaid: () -> Unit, onWriteOff: () -> Unit, onLink: (() -> Unit)?) {
     val c = LedgerTheme.colors
     val motion = MaterialTheme.motionScheme
     Column {
@@ -147,6 +174,7 @@ private fun DebtorRow(debtor: Debtor, expanded: Boolean, onToggle: () -> Unit, o
                 )
                 Row(Modifier.fillMaxWidth().padding(top = Space.S), horizontalArrangement = Arrangement.spacedBy(Space.S, Alignment.End)) {
                     LedgerButton("Write off", onWriteOff, emphasis = Emphasis.Quiet)
+                    if (onLink != null) LedgerButton("Link a payment", onLink, emphasis = Emphasis.Outline)
                     LedgerButton("Mark repaid", onRepaid, emphasis = Emphasis.Primary)
                 }
             }

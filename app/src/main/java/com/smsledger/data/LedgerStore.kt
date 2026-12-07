@@ -636,6 +636,32 @@ class LedgerStore(
         return replacement.copy(repaymentPaise = 0,note = replacement.note.takeUnless { it.startsWith("Repaid") }.orEmpty())
     }
 
+    /**
+     * Money received that could be someone paying you back: incoming credits not already counted as a repayment,
+     * newest first. Used by "Link a received payment" on Money owed.
+     */
+    fun linkableCredits(): List<Tx> = transactions
+        .filter { it.kind == TxKind.Income && !it.excluded && it.movesMoneyIn && (it.repaymentPaise ?: 0L) == 0L }
+        .sortedByDescending { it.at }
+
+    /**
+     * Counts an existing incoming payment as [person] repaying you. The same row is kept, so its account is credited
+     * once; it is renamed to the person, and the repayment (up to what is still owed) comes off their debt.
+     */
+    fun linkRepayment(txId: Long, person: String): String = write {
+        val current = transactions.firstOrNull { it.id == txId } ?: return@write ""
+        if (current.kind != TxKind.Income || current.excluded || (current.repaymentPaise ?: 0L) > 0L) return@write ""
+        val owed = lentBook.outstanding(person)
+        if (owed == 0L) return@write ""
+        val name = lentBook.debt(person)?.person ?: person
+        replace(changeTrackedRow(current, current.copy(payee = name)))
+        val left = lentBook.outstanding(person)
+        when {
+            left > 0 -> "$name repaid ${formatRupees(owed - left)} · ${formatRupees(left)} still owed"
+            else -> "$name paid back in full"
+        }
+    }
+
     /** Lent / self-transfer toggles (§9). Marking lent opens a debt; un-marking removes it. */
     fun setKind(tx: Tx, kind: TxKind): String = write {
         val current = transactions.firstOrNull { it.id == tx.id } ?: return@write ""
