@@ -6,6 +6,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -101,7 +103,7 @@ enum class Overlay { None, Needs, Owed, Capture, Accounts, Templates, Categories
 private const val UNDO_MS = 5_000L
 
 /** Screen push, tab switch (design.md section 6) and the space a list keeps clear of the quick-action dock. */
-private const val PUSH_MS = 320
+private const val PUSH_MS = 260
 private const val TAB_MS = 220
 private val DOCK_ROOM = 72.dp
 
@@ -235,19 +237,19 @@ fun SmsLedgerApp(store: LedgerStore) {
                 // Screens own their top insets.
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 snackbarHost = { SnackbarHost(snackbar) },
-                bottomBar = { LedgerNavBar(tab) { tab = it } },
+
             ) { padding ->
                 // Today leaves room under its list for the floating quick actions.
                 val todayPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + DOCK_ROOM)
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().navigationBarsPadding()) {
                     // Everything on screen is the blur source for the glass tab bar and dock.
                     Box(Modifier.fillMaxSize().hazeSource(haze)) {
                         AnimatedContent(
                             targetState = tab,
                             transitionSpec = {
                                 if (!animationsOn) return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None
-                                (fadeIn(tween(TAB_MS, delayMillis = 40)) + slideInVertically(tween(TAB_MS, easing = FastOutSlowInEasing)) { it / 40 }) togetherWith
-                                    fadeOut(tween(TAB_MS / 2))
+                                (fadeIn(tween(TAB_MS)) + scaleIn(initialScale = 0.96f, animationSpec = tween(TAB_MS, easing = FastOutSlowInEasing))) togetherWith
+                                    (fadeOut(tween(TAB_MS)) + scaleOut(targetScale = 0.98f, animationSpec = tween(TAB_MS)))
                             },
                             label = "tab",
                         ) { shown ->
@@ -264,12 +266,12 @@ fun SmsLedgerApp(store: LedgerStore) {
                                     onBudgets = { overlay = Overlay.Budgets },
                                 )
                                 Tab.Insights -> InsightsRoute(
-                                    store, padding, insightsSelection,
+                                    store, todayPadding, insightsSelection,
                                     onDayClick = { day -> historyDay = day; tab = Tab.Activity },
                                     onChooseCategories = { reviewGroup = ReviewKind.Categorise; overlay = Overlay.Needs },
                                 )
-                                Tab.Activity -> HistoryRoute(store, sheets, padding, activityFilters, activityList, focusDay = historyDay, onFocusConsumed = { historyDay = null })
-                                Tab.Settings -> SettingsRoute(store, notifier, sheets, padding, onOpen = { overlay = it })
+                                Tab.Activity -> HistoryRoute(store, sheets, todayPadding, activityFilters, activityList, focusDay = historyDay, onFocusConsumed = { historyDay = null })
+                                Tab.Settings -> SettingsRoute(store, notifier, sheets, todayPadding, onOpen = { overlay = it })
                             }
                         }
                     }
@@ -279,8 +281,14 @@ fun SmsLedgerApp(store: LedgerStore) {
                             onAdd = { sheets.adding = true },
                             onReview = { reviewGroup = null; overlay = Overlay.Needs },
                             onInsights = { tab = Tab.Insights },
+                            onSettings = { tab = Tab.Settings },
                             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = padding.calculateBottomPadding() + Space.M),
                         )
+                    } else {
+                        androidx.compose.material3.FilledTonalButton(
+                            onClick = { tab = Tab.Home },
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = Space.M),
+                        ) { Text("Back to Home") }
                     }
                 }
             }
@@ -290,32 +298,3 @@ fun SmsLedgerApp(store: LedgerStore) {
     AppSheets(store, notifier, sheets)
 }
 
-/** Bottom navigation: frosted glass with a divider on top, selected tab in accent, no pill indicator. */
-@Composable
-private fun LedgerNavBar(selected: Tab, onSelect: (Tab) -> Unit) {
-    val c = LedgerTheme.colors
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Column(Modifier.glass(RectangleShape)) {
-        HorizontalDivider(thickness = 0.5.dp, color = c.divider)
-        NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp) {
-            Tab.entries.forEach { item ->
-                NavigationBarItem(
-                    selected = selected == item,
-                    onClick = {
-                        if (selected != item) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                        onSelect(item)
-                    },
-                    label = { Text(item.label, style = MaterialTheme.typography.labelSmall) },
-                    icon = { Icon(if (selected == item) item.selectedIcon else item.icon, contentDescription = null) },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = c.accent,
-                        selectedTextColor = c.accent,
-                        indicatorColor = Color.Transparent,
-                        unselectedIconColor = c.textSecondary,
-                        unselectedTextColor = c.textSecondary,
-                    ),
-                )
-            }
-        }
-    }
-}

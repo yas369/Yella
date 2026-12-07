@@ -60,7 +60,7 @@ fun TransactionRow(
     val stacked = LocalDensity.current.fontScale >= STACK_FONT_SCALE
     val payee: @Composable (Modifier) -> Unit = { m ->
         Column(m) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = primary)
             Text(
                 caption ?: rowCaption(tx, category, showDay),
                 style = MaterialTheme.typography.bodySmall,
@@ -112,7 +112,11 @@ fun rowTitle(tx: Tx): String {
         tx.kind == TxKind.Income -> TitleKind.Received
         else -> TitleKind.Paid
     }
-    return PaymentTitles.title(kind, tx.payee, setOf(tx.account))
+    if (kind == TitleKind.Transfer) return PaymentTitles.TRANSFER
+    val name = tx.payee.trim().takeIf { com.smsledger.core.ledger.PayeeNames.isNamed(it, setOf(tx.account)) }
+        ?: if (kind == TitleKind.Received) "Sender unknown" else "Recipient unknown"
+    val rail = tx.sms?.let { Regex("""(?i)\b(UPI|NEFT|IMPS|RTGS|ATM|POS)\b""").find(it)?.value?.uppercase(java.util.Locale.ROOT) }
+    return listOfNotNull(name, rail).joinToString(" · ")
 }
 
 /** "Rent · SLCBNK ••2721 · 3 Dec, 1:18 pm": category first, then where and when. */
@@ -124,7 +128,7 @@ fun rowCaption(tx: Tx, category: Category?, showDay: Boolean): String {
 
 /** Debits plain, credits "+₹…". Never a minus sign for debits (§3). */
 fun amountLabel(tx: Tx): String =
-    if (tx.kind == TxKind.Income) "+${formatRupees(tx.amountPaise)}" else formatRupees(tx.amountPaise)
+    if (tx.movesMoneyIn) "+${formatRupees(tx.amountPaise)}" else "−${formatRupees(tx.amountPaise)}"
 
 /** Caption under the amount: what kind of money this is, in words, so colour is never the only signal. */
 @Composable

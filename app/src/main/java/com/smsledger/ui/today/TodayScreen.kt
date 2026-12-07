@@ -1,6 +1,18 @@
 package com.smsledger.ui.today
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -125,7 +137,7 @@ fun TodayScreen(
 ) {
     val today = LocalDate.now()
     val c = LedgerTheme.colors
-    val motion = MaterialTheme.motionScheme
+    
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         item(key = "statusBar") { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
         item(key = "title") {
@@ -141,13 +153,10 @@ fun TodayScreen(
                     )
                     Text("Home", style = LargeTitleStyle, color = c.text)
                 }
-                // The one filled action lives up here so it never covers a row's amount.
-                FilledIconButton(
-                    onClick = onAdd,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = c.accent, contentColor = c.onAccent),
-                ) { Icon(Icons.Outlined.Add, contentDescription = "Add payment") }
+
             }
         }
+        item(key = "spending") { SpendingRing(state, onOpenBudgets) }
         // Accounts first: the first thing on screen is where the money is.
         item(key = "accountsHeader") { SectionHeader("Accounts") }
         if (state.accounts.isEmpty()) {
@@ -174,10 +183,23 @@ fun TodayScreen(
                 }
             }
         } else {
-            itemsIndexed(state.accounts, key = { _, row -> "account-${row.key}" }) { index, row ->
-                Column(Modifier.grouped(GroupPosition.of(index, state.accounts.size))) {
-                    if (index > 0) RowDivider()
-                    AccountBalanceRow(row, onClick = { onAccountClick(row) })
+            item(key = "accountCarousel") {
+                val pager = rememberPagerState(pageCount = { state.accounts.size })
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    HorizontalPager(
+                        state = pager,
+                        contentPadding = PaddingValues(horizontal = Space.Gutter),
+                        pageSpacing = Space.S,
+                        key = { state.accounts[it].key },
+                    ) { page ->
+                        val row = state.accounts[page]
+                        GroupedSection { AccountBalanceRow(row, onClick = { onAccountClick(row) }) }
+                    }
+                    if (state.accounts.size > 1) Text(
+                        "${pager.currentPage + 1} of ${state.accounts.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.textSecondary,
+                    )
                 }
             }
             if (state.unconfirmedAccounts > 0) {
@@ -192,36 +214,6 @@ fun TodayScreen(
                             .defaultMinSize(minHeight = Size.Touch)
                             .padding(horizontal = Space.Gutter + Space.L, vertical = Space.M),
                     )
-                }
-            }
-        }
-        // Today's spending and the daily limit together; tapping opens Budgets.
-        item(key = "spending") {
-            GroupedSection(Modifier.padding(top = Space.L)) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenBudgets)
-                        .defaultMinSize(minHeight = Size.Row)
-                        .padding(horizontal = Space.L, vertical = Space.M),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Spent today", style = MaterialTheme.typography.bodyLarge)
-                        val over = (state.spentPaise - state.limitPaise).coerceAtLeast(0)
-                        Text(
-                            if (over > 0) "${formatRupees(over)} over your daily limit" else "${formatRupees((state.limitPaise - state.spentPaise).coerceAtLeast(0))} left of your daily limit",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (over > 0) c.over else c.textSecondary,
-                        )
-                        state.overExplanation?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.textSecondary) }
-                    }
-                    Text(
-                        "${formatRupees(state.spentPaise)} of ${formatRupees(state.limitPaise)}",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-                        textAlign = TextAlign.End,
-                    )
-                    Chevron(Modifier.padding(start = Space.S))
                 }
             }
         }
@@ -266,7 +258,7 @@ fun TodayScreen(
             }
         }
         item(key = "recentHeader") { SectionHeader("Recent payments") }
-        val recent = state.recent.take(RECENT_ROWS)
+        val recent = state.recent.filterNot { it.excluded }.sortedByDescending { it.at }.take(RECENT_ROWS)
         if (recent.isEmpty()) {
             item(key = "empty") {
                 GroupedSection {
@@ -351,4 +343,45 @@ internal fun updatedLabel(at: LocalDateTime, today: LocalDate = LocalDate.now())
     today -> "today ${at.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)).lowercase(Locale.ENGLISH)}"
     today.minusDays(1) -> "yesterday"
     else -> dayLabel(at.toLocalDate(), today)
+}
+
+@Composable
+private fun SpendingRing(state: TodayState, onClick: () -> Unit) {
+    val colors = LedgerTheme.colors
+    val hasLimit = state.limitPaise > 0
+    val ratio = if (hasLimit) (state.spentPaise.toDouble() / state.limitPaise).toFloat().coerceIn(0f, 1f) else 0f
+    val animationsOn = com.smsledger.ui.components.rememberAnimationsOn()
+    val animated by animateFloatAsState(ratio, animationSpec = if (animationsOn) androidx.compose.animation.core.spring() else androidx.compose.animation.core.snap(), label = "daily spending")
+    val green = Color(0xFF32A66B)
+    val amber = Color(0xFFE8AA35)
+    val red = Color(0xFFE55050)
+    val tint = when {
+        ratio <= .7f -> green
+        ratio <= .85f -> lerp(green, amber, (ratio - .7f) / .15f)
+        else -> lerp(amber, red, (ratio - .85f) / .15f)
+    }
+    Column(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = Space.L),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.S),
+    ) {
+        Box(Modifier.size(224.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(210.dp)) {
+                val stroke = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round)
+                drawArc(colors.divider, -90f, 360f, false, style = stroke)
+                if (hasLimit) drawArc(tint, -90f, maxOf(1f, animated * 360f), false, style = stroke)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 35.dp)) {
+                Text("Spent today", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                Text(formatRupees(state.spentPaise), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                if (hasLimit) Text("of ${formatRupees(state.limitPaise)}", color = colors.textSecondary)
+            }
+        }
+        Text(
+            if (!hasLimit) "Set daily limit" else if (state.spentPaise > state.limitPaise)
+                "${formatRupees(state.spentPaise - state.limitPaise)} over limit"
+            else "${formatRupees(state.limitPaise - state.spentPaise)} remaining",
+            color = if (hasLimit) tint else colors.accent,
+        )
+    }
 }
