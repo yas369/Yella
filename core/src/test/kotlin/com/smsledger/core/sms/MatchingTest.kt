@@ -66,6 +66,14 @@ class MatchingTest {
         assertEquals(false, DuplicateAlert.isDuplicate(bank(-1, 25_000, Direction.Debit, 5, account = "CUBANK|1234", ref = "629114830271"), listOf(first)))
     }
 
+    @Test fun immediateExactTransferRequiresAnUnambiguousMatch() {
+        val out = bank(1, 131200, Direction.Debit, 0, account = "BANKA|1111")
+        val into = bank(2, 131200, Direction.Credit, 0, account = "BANKB|2222", ref = "123456789012")
+        assertEquals(Confidence.Auto, TransferPairer.find(into, listOf(out))?.confidence)
+        assertEquals(Confidence.Possible, TransferPairer.find(into, listOf(out, out.copy(id = 3)))?.confidence)
+        assertEquals(Confidence.Possible, TransferPairer.find(into, listOf(out.copy(upiRef = "999999999999")))?.confidence)
+    }
+
     @Test
     fun `a small fee difference is a possible transfer for the user to confirm`() {
         val out = bank(1, 100_000, Direction.Debit, 0, account = "CUBANK|1234")

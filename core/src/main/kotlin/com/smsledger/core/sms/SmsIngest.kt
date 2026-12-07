@@ -228,7 +228,7 @@ object SmsIngest {
         val me = Candidate(-1, p.amountPaise, p.direction, sms.at, account.key, p.upiRef, payee = p.counterparty)
         if (DuplicateAlert.isDuplicate(me, ctx.recent)) return Outcome.Skip(SkipReason.Duplicate)
         val merge = ManualMerger.match(me, ctx.manual)
-        val transfer = if (merge == null) TransferPairer.find(me, ctx.recent) else null
+        val transfer = if (merge == null) TransferPairer.find(me, ctx.recent.filter { candidate -> ctx.mine.any { ctx.canonical(it).key == candidate.account } }) else null
         return Outcome.Add(p.amountPaise, p.direction, account, p.upiRef, p.counterparty, merge, transfer)
     }
 }

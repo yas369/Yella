@@ -44,7 +44,7 @@ data class Pairing(val otherId: Long, val confidence: Confidence)
  */
 object TransferPairer {
     fun find(tx: Candidate, others: List<Candidate>): Pairing? {
-        val other = others
+        val candidates = others
             .filter { it.id != tx.id && !it.linked && it.direction != tx.direction && it.account != tx.account && it.account != "Manual" }
             .filter { minutesBetween(it.at, tx.at) <= SmsDefaults.TRANSFER_WINDOW_MINUTES }
             .filter { other ->
@@ -52,10 +52,17 @@ object TransferPairer {
                 val fee = debit.amountPaise - credit.amountPaise
                 fee >= 0 && fee <= SmsDefaults.feeTolerance(debit.amountPaise)
             }
-            .minWithOrNull(compareBy<Candidate> { !(tx.upiRef != null && it.upiRef == tx.upiRef && it.amountPaise == tx.amountPaise) }
-                .thenBy { minutesBetween(it.at, tx.at) }) ?: return null
-        val auto = tx.upiRef != null && tx.upiRef == other.upiRef && tx.amountPaise == other.amountPaise
-        return Pairing(other.id, if (auto) Confidence.Auto else Confidence.Possible)
+        val exact = candidates.filter { it.amountPaise == tx.amountPaise }
+        val referenced = exact.filter { tx.upiRef != null && it.upiRef == tx.upiRef }
+        if (referenced.size == 1) return Pairing(referenced.single().id, Confidence.Auto)
+        // Without a shared reference, require one exact candidate less than a minute away.
+        val immediate = exact.filter { Duration.between(it.at, tx.at).abs() < Duration.ofMinutes(1) }
+        val single = immediate.singleOrNull()
+        if (referenced.isEmpty() && single != null && (single.upiRef == null || tx.upiRef == null)) {
+            return Pairing(single.id, Confidence.Auto)
+        }
+        val other = candidates.minByOrNull { Duration.between(it.at, tx.at).abs() } ?: return null
+        return Pairing(other.id, Confidence.Possible)
     }
 }
 
