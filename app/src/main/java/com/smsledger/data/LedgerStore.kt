@@ -544,8 +544,20 @@ class LedgerStore(
      * Money received from someone who owes you closes or reduces that debt instead of counting
      * as income (§9).
      */
-    fun addManual(amountPaise: Long, kind: TxKind, categoryId: String?, payee: String): String = write {
+    fun addManual(
+        amountPaise: Long,
+        kind: TxKind,
+        categoryId: String?,
+        payee: String,
+        accountKey: String? = null,
+        date: LocalDate? = null,
+        userNote: String = "",
+    ): String = write {
         val name = payee.trim().ifBlank { if (kind == TxKind.Income) "Received" else "Cash spend" }
+        val chosen = accounts.firstOrNull { it.mine && it.account.key == accountKey }?.account
+        // The chosen account's own label, so the row reads like one from its SMS; "Manual" when none.
+        val accountLabel = chosen?.shortLabel ?: MANUAL
+        val at = if (date == null || date == today) clock() else date.atTime(clock().toLocalTime())
         if (kind == TxKind.Income) {
             val owed = lentBook.outstanding(name)
             val (book, income) = lentBook.repay(name, amountPaise, today)
@@ -556,7 +568,8 @@ class LedgerStore(
                 income == 0L -> "Repaid"
                 else -> "Repaid ${formatRupees(repaid)} + income ${formatRupees(income)}"
             }
-            insert(Tx(nextId++, name, "Manual", clock(), amountPaise, TxKind.Income, note = note, repaymentPaise = repaid, originalCredit = true))
+            val fullNote = listOf(note, userNote.trim()).filter { it.isNotBlank() }.joinToString(" · ")
+            insert(Tx(nextId++, name, accountLabel, at, amountPaise, TxKind.Income, note = fullNote, accountKey = chosen?.key, repaymentPaise = repaid, originalCredit = true))
             return@write when {
                 repaid == 0L -> "Added ${formatRupees(amountPaise)} received"
                 repaid < owed -> "$name repaid ${formatRupees(repaid)} · ${formatRupees(owed - repaid)} still owed"
@@ -566,8 +579,24 @@ class LedgerStore(
         }
         val category = categoryId ?: CategoryRules.categoryFor(name, payeeRules)
         if (categoryId != null) payeeRules[CategoryRules.payeeKey(name)] = categoryId
-        insert(Tx(nextId++, name, "Manual", clock(), amountPaise, TxKind.Spend, category))
+        insert(Tx(nextId++, name, accountLabel, at, amountPaise, TxKind.Spend, category, note = userNote.trim(), accountKey = chosen?.key))
         if (categoryId == null && category != null) "Added ${formatRupees(amountPaise)} · tagged ${category(category)?.name}" else "Added ${formatRupees(amountPaise)}"
+    }
+
+    /**
+     * Manual transfer between two of the user's confirmed accounts: a debit on the source and a credit on the
+     * destination, at the same time. Both rows are self-transfers, so neither counts as spending or income,
+     * and each account's balance moves by the amount.
+     */
+    fun addTransfer(amountPaise: Long, fromKey: String, toKey: String, date: LocalDate, userNote: String = ""): String = write {
+        val from = accounts.firstOrNull { it.mine && it.account.key == fromKey }?.account
+        val to = accounts.firstOrNull { it.mine && it.account.key == toKey }?.account
+        if (from == null || to == null || from == to || amountPaise <= 0) return@write ""
+        val at = if (date == today) clock() else date.atTime(clock().toLocalTime())
+        val note = userNote.trim()
+        insert(Tx(nextId++, "Transfer to ${to.shortLabel}", from.shortLabel, at, amountPaise, TxKind.Transfer, note = note, accountKey = from.key, originalCredit = false))
+        insert(Tx(nextId++, "Transfer from ${from.shortLabel}", to.shortLabel, at, amountPaise, TxKind.Transfer, note = note, accountKey = to.key, originalCredit = true))
+        "Moved ${formatRupees(amountPaise)} from ${from.shortLabel} to ${to.shortLabel}"
     }
 
     /** Category from the edit sheet or Needs you. Always becomes the payee's rule (§11). */
@@ -1020,7 +1049,8 @@ class LedgerStore(
             .map { Candidate(it.id, it.amountPaise, it.direction(), it.at, it.accountKey!!, it.upiRef, linked = it.kind == TxKind.Transfer) }
             .toList()
         val manual = near
-            .filter { it.accountKey == null && it.account == MANUAL && minutes(it) <= SmsDefaults.MANUAL_MERGE_HOURS * 60 }
+            // Hand-entered rows (no SMS behind them), with or without an account chosen, can merge with the bank message.
+            .filter { it.sms == null && minutes(it) <= SmsDefaults.MANUAL_MERGE_HOURS * 60 }
             .map { Candidate(it.id, it.amountPaise, it.direction(), it.at, MANUAL, payee = it.payee) }.toList()
         return IngestContext(
             senders = senders,

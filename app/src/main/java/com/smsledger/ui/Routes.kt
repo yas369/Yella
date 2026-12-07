@@ -40,7 +40,8 @@ import com.smsledger.ui.needs.TeachSheet
 import com.smsledger.ui.owed.OwedScreen
 import com.smsledger.ui.settings.SettingsScreen
 import com.smsledger.ui.settings.SettingsState
-import com.smsledger.ui.sheets.AddExpenseSheet
+import com.smsledger.ui.sheets.AddPaymentSheet
+import com.smsledger.ui.sheets.PaymentKind
 import com.smsledger.ui.sheets.EditSheet
 import com.smsledger.ui.sheets.LimitSheet
 import com.smsledger.ui.today.SetupStep
@@ -275,12 +276,19 @@ internal fun OwedRoute(store: LedgerStore, notifier: Notifier, onBack: () -> Uni
 @Composable
 internal fun AppSheets(store: LedgerStore, notifier: Notifier, sheets: SheetState) {
     if (sheets.adding) {
-        AddExpenseSheet(
+        AddPaymentSheet(
             categories = store.categories,
+            accounts = store.accountRows,
             onDismiss = { sheets.adding = false },
-            onSave = { paise, kind, categoryId, payee ->
+            onSave = { payment ->
                 sheets.adding = false
-                store.act(notifier) { addManual(paise, kind, categoryId, payee) }
+                store.act(notifier) {
+                    when (payment.kind) {
+                        PaymentKind.Transfer -> addTransfer(payment.amountPaise, payment.accountKey.orEmpty(), payment.toAccountKey.orEmpty(), payment.date, payment.note)
+                        PaymentKind.Received -> addManual(payment.amountPaise, TxKind.Income, null, payment.payee, payment.accountKey, payment.date, payment.note)
+                        PaymentKind.Paid -> addManual(payment.amountPaise, TxKind.Spend, payment.categoryId, payment.payee, payment.accountKey, payment.date, payment.note)
+                    }
+                }
             },
         )
     }
