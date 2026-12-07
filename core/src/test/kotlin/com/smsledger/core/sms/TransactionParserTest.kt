@@ -13,6 +13,20 @@ class TransactionParserTest {
         assertEquals(SkipReason.NotCompleted,skipped("Your payment of Rs 250 failed. Amount not debited."))
     }
 
+    @Test fun currencylessDebitUsesVerbAmountBeforeReferenceAndHelpline() {
+        val p = parsed("Dear UPI user A/C X4321 debited by 7179.00 on date 12Jun26 trf to Mr Test Person Refno 123456789012 If not u? call-1800111109")
+        assertEquals(717900L, p.amountPaise)
+        assertEquals(Direction.Debit, p.direction)
+        assertEquals("4321", p.maskedDigits)
+        assertEquals("Mr Test Person", p.counterparty)
+        assertEquals("123456789012", p.upiRef)
+        assertNull(Patterns.transactionAmount("A/C X4321 debited by Refno 123456789012. Avl Bal Rs 10,000"))
+    }
+
+    @Test fun sliceReferenceWithIdSeparatorIsRetained() {
+        assertEquals("000123456789", Patterns.upiRef("via UPI (Ref ID: 000123456789)"))
+    }
+
     private fun parsed(body: String) = TransactionParser.parse(body) as ParseResult.Parsed
 
     private fun skipped(body: String) = (TransactionParser.parse(body) as ParseResult.Skipped).reason
