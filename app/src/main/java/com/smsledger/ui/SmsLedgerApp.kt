@@ -76,6 +76,8 @@ import com.smsledger.ui.onboarding.OnboardingFlow
 import com.smsledger.ui.history.ActivityFilters
 import com.smsledger.ui.today.ReviewKind
 import com.smsledger.ui.settings.AccountsScreen
+import com.smsledger.ui.settings.BudgetsScreen
+import com.smsledger.ui.settings.BudgetsState
 import com.smsledger.ui.settings.CategoriesScreen
 import com.smsledger.ui.settings.PrivacyScreen
 import com.smsledger.ui.settings.TemplatesScreen
@@ -93,7 +95,7 @@ enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: Image
     Settings("Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
 }
 
-enum class Overlay { None, Needs, Owed, Capture, Accounts, Templates, Categories, Privacy }
+enum class Overlay { None, Needs, Owed, Capture, Accounts, Templates, Categories, Privacy, Budgets }
 
 /** How long Undo stays on screen after a decision or edit (design.md §6). */
 private const val UNDO_MS = 5_000L
@@ -198,6 +200,25 @@ fun SmsLedgerApp(store: LedgerStore) {
             TemplatesScreen(store.templates.values.toList(), onBack = { overlay = Overlay.None }) { key -> store.act(notifier) { forgetTemplate(key) } }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
+        Overlay.Budgets -> Box(Modifier.fillMaxSize()) {
+            BudgetsScreen(
+                state = BudgetsState(
+                    dailyLimitPaise = store.limitPaise,
+                    spentTodayPaise = store.spentTodayPaise,
+                    countedCategories = store.categories.count { it.countsDaily },
+                    totalCategories = store.categories.size,
+                    monthlyBudgetPaise = store.monthlyBudget,
+                    spentThisMonthPaise = store.monthSpentPaise,
+                    monthName = store.today.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()),
+                ),
+                onBack = { overlay = Overlay.None },
+                onEditDaily = { sheets.editingLimit = true },
+                onSaveMonthly = store::changeMonthlyBudget,
+                onChooseCategories = { overlay = Overlay.Categories },
+                onShowToday = { activityFilters.clearFilters(); activityFilters.query = ""; historyDay = store.today; overlay = Overlay.None; tab = Tab.Activity },
+                onShowMonth = { insightsSelection.changeKind(com.smsledger.core.ledger.PeriodKind.Month); overlay = Overlay.None; tab = Tab.Insights },
+            )
+        }
         Overlay.Categories -> CategoriesScreen(store.categories, onBack = { overlay = Overlay.None }, onSet = store::setCountsDaily)
         Overlay.Privacy -> PrivacyScreen(com.smsledger.BuildConfig.SMS_CAPTURE, onBack = { overlay = Overlay.None })
         Overlay.Needs, Overlay.Owed -> Box(Modifier.fillMaxSize()) {
@@ -240,7 +261,7 @@ fun SmsLedgerApp(store: LedgerStore) {
                                     onAdd = { sheets.adding = true },
                                     // A tapped bank opens Activity on that account; Back returns to the same spot on Home.
                                     onAccount = { row -> activityFilters.showOnly(row.activityLabel); tab = Tab.Activity },
-                                    onBudgets = { sheets.editingLimit = true },
+                                    onBudgets = { overlay = Overlay.Budgets },
                                 )
                                 Tab.Insights -> InsightsRoute(
                                     store, padding, insightsSelection,
