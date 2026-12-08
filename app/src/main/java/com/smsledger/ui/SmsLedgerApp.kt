@@ -1,5 +1,8 @@
 package com.smsledger.ui
 
+import com.smsledger.ui.components.CompactTitleBar
+import com.smsledger.ui.components.LocalTxSwipe
+import com.smsledger.ui.components.LocalTitleBar
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -144,10 +147,12 @@ fun SmsLedgerApp(store: LedgerStore) {
     // Which Review group Home opened, so Review starts on one decision; null shows the whole queue.
     var reviewGroup by remember { mutableStateOf<ReviewKind?>(null) }
     val haze = remember { HazeState() }
+    val titleBar = remember { com.smsledger.ui.components.TitleBarState() }
     val animationsOn = com.smsledger.ui.components.rememberAnimationsOn()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val notifier = remember { Notifier(snackbar, scope) }
+    val swipeToggle: (com.smsledger.ui.model.Tx) -> Unit = { tx -> store.act(notifier) { setExcluded(tx, !tx.excluded) } }
     val sheets = remember { SheetState() }
     val todayList = rememberLazyListState()
     val context = LocalContext.current
@@ -231,7 +236,7 @@ fun SmsLedgerApp(store: LedgerStore) {
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
         }
-        Overlay.None -> CompositionLocalProvider(LocalHazeState provides haze) {
+        Overlay.None -> CompositionLocalProvider(LocalHazeState provides haze, LocalTitleBar provides titleBar, LocalTxSwipe provides swipeToggle) {
             Scaffold(
                 containerColor = LedgerTheme.colors.bg,
                 // Screens own their top insets.
@@ -275,6 +280,7 @@ fun SmsLedgerApp(store: LedgerStore) {
                             }
                         }
                     }
+                    CompactTitleBar(titleBar, Modifier.align(Alignment.TopCenter))
                     if (tab == Tab.Home) {
                         QuickActionDock(
                             reviewCount = store.needs.size,

@@ -1,5 +1,7 @@
 package com.smsledger.ui.history
 
+import com.smsledger.ui.components.TitleScroll
+import com.smsledger.ui.components.SwipeActionRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -179,6 +181,7 @@ fun HistoryScreen(
             (filters.range == null || day in filters.range!!.first..filters.range!!.second)
     }
 
+    TitleScroll("Activity", listState)
     LazyColumn(
         Modifier.fillMaxSize(),
         state = listState,
@@ -258,13 +261,15 @@ fun HistoryScreen(
                 val partner = partnerOf[tx.id]?.let(byId::get)
                 Column(Modifier.grouped(GroupPosition.of(index, dayTx.size))) {
                     if (index > 0) RowDivider()
-                    TransactionRow(
-                        tx,
-                        categoryOf(tx.categoryId),
-                        onClick = { onTxClick(tx) },
-                        title = transferTitle(tx, partner, oneAccount) ?: rowTitle(tx),
-                        caption = transferCaption(tx, partner, oneAccount),
-                    )
+                    SwipeActionRow(tx, onEdit = { onTxClick(tx) }) {
+                        TransactionRow(
+                            tx,
+                            categoryOf(tx.categoryId),
+                            onClick = { onTxClick(tx) },
+                            title = transferTitle(tx, partner, oneAccount) ?: rowTitle(tx),
+                            caption = transferCaption(tx, partner, oneAccount),
+                        )
+                    }
                 }
             }
         }

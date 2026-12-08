@@ -1,5 +1,7 @@
 package com.smsledger.ui.insights
 
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.smsledger.ui.components.TitleScroll
 import com.smsledger.ui.model.Category
 import com.smsledger.ui.components.categoryGlyph
 import com.smsledger.ui.components.RoundTile
@@ -111,7 +113,9 @@ fun InsightsScreen(
     val s = state.summary
     val c = LedgerTheme.colors
     var showValues by rememberSaveable { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+    val listState = rememberLazyListState()
+    TitleScroll("Insights", listState)
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = contentPadding) {
         item(key = "statusBar") { Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars)) }
         item(key = "title") {
             Text("Insights", style = LargeTitleStyle, modifier = Modifier.padding(start = Space.Gutter, end = Space.Gutter, top = Space.XL))
