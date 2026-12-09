@@ -115,6 +115,25 @@ class TransactionParserTest {
     }
 
     @Test
+    fun `a transfer delivery report to a beneficiary is not an incoming credit (logic 5)`() {
+        // Standalone delivery report: only a "credited" verb, but the money went OUT to the payee.
+        assertEquals(
+            SkipReason.NotCompleted,
+            skipped("NEFT of Rs 5,000 has been credited to the beneficiary account XX9876. Ref 612345678901."),
+        )
+        // The user's own outgoing transfer that names the beneficiary is still a debit.
+        assertEquals(
+            Direction.Debit,
+            parsed("Rs 5,000 debited from A/c XX1234 and credited to the beneficiary rahul via NEFT. Ref 712345678901").direction,
+        )
+        // A genuine incoming credit to the user is untouched.
+        assertEquals(
+            Direction.Credit,
+            parsed("Your A/c XX9876 is credited with INR 400.00 by UPI from 9876543210. Ref 829341027731").direction,
+        )
+    }
+
+    @Test
     fun `a link or the word cashback does not reject a real payment (logic 5)`() {
         val p = parsed("Rs 300 debited from a/c XX1234 to cafe@upi. Cashback up to Rs 50 on next spend: https://bank.example/x")
         assertEquals(30_000L, p.amountPaise)

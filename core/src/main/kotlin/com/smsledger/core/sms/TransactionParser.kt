@@ -47,6 +47,14 @@ object TransactionParser {
     private val VOUCHER_WITH = Regex("""(?i)\b(received|rewards?|redemption)\b""")
     private val CHARGED = Regex("""(?i)\b(spent|debited|charged)\b""")
 
+    /**
+     * §5 row 3: a transfer delivery report ("Rs X has been credited to the beneficiary account").
+     * It confirms an outgoing transfer that was already booked from its own debit alert, so on its
+     * own the "credited" verb is not an incoming credit. A message that also debits one of the
+     * user's accounts is the outgoing transfer itself and still counts (handled by the debit guard).
+     */
+    private val DELIVERY_REPORT = Regex("""(?i)\bcredited to (?:the )?beneficiary\b""")
+
     // §5 row 5. Tune on the dataset.
     private val PROMO = Regex(
         """(?i)(\boffers?\b|\bpre[\s\-]?approved\b|\beligible\b|\bapply now\b|\bavail\b|\bupgrade\b|\bup ?to\b|\bloans?\b|\bemi\b|""" +
@@ -101,6 +109,9 @@ object TransactionParser {
         if (EARMARKED.containsMatchIn(body)) return SkipReason.NotCompleted
         if (DUE.containsMatchIn(body) && !strong) return SkipReason.NotCompleted
         if (CONVERT.containsMatchIn(body) && EMI.containsMatchIn(body) && verbs.none { it.strong && it.direction == Direction.Debit }) {
+            return SkipReason.NotCompleted
+        }
+        if (DELIVERY_REPORT.containsMatchIn(body) && verbs.none { it.strong && it.direction == Direction.Debit }) {
             return SkipReason.NotCompleted
         }
         if (VOUCHER.containsMatchIn(body) && VOUCHER_WITH.containsMatchIn(body) && !CHARGED.containsMatchIn(body)) return SkipReason.NotCompleted
