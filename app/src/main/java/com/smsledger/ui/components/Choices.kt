@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.smsledger.ui.model.Category
 import com.smsledger.ui.theme.ButtonStyle
@@ -69,7 +70,7 @@ fun LedgerButton(
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(Space.S))
         }
-        Text(text, style = if (filled) ButtonStyle else MaterialTheme.typography.bodyLarge, maxLines = 2)
+        Text(text, style = if (filled) ButtonStyle else MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     val c = LedgerTheme.colors
     when (emphasis) {
@@ -144,6 +145,7 @@ fun ConnectedChoice(
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
                     color = c.text,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

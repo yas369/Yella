@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import com.smsledger.core.ledger.PaymentTitles
 import com.smsledger.core.ledger.TitleKind
@@ -80,7 +81,7 @@ fun TransactionRow(
     }
     val base = modifier
         .fillMaxWidth()
-        .clickable(onClick = onClick)
+        .clickable(onClickLabel = "Edit transaction", role = Role.Button, onClick = onClick)
         .defaultMinSize(minHeight = Size.Row)
         .padding(horizontal = Space.Gutter, vertical = Space.M)
     val glyph = txGlyph(tx, category)
