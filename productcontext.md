@@ -79,7 +79,7 @@ People in India who pay mostly digitally, across more than one bank account or w
 | **One queue for everything uncertain** | Unread messages, ambiguous accounts, possible transfers and new payees all go to "Needs you". |
 | **One tap per decision** | Big buttons, never forms. "Tag all 6 Swiggy payments" is a single tap. |
 | **Never silent, never negative** | Nothing is dropped without being shown. Overspending reads "₹120 over limit". |
-| **Native Android** | Material 3 Expressive, wallpaper colours, Android navigation patterns, widget, launcher shortcut. It should feel like it came with the phone. |
+| **Looks like a well-made phone app** | An iPhone-style grouped layout in a fixed palette, glass surfaces that stay readable, Android back and navigation behaviour, widget and launcher shortcut (`design.md`). |
 
 ---
 
@@ -103,14 +103,15 @@ These are proposed measures for v0; they have not been agreed yet.
 
 ---
 
-## Where it stands (24 Oct 2026)
+## Where it stands (9 Dec 2026)
 
 - **Built:**
-  - the plan, the flows and the design system;
-  - a full Material 3 Expressive UI with the widget and launcher shortcut;
-  - the core ledger rules (daily and monthly totals, category rules, lent book), with tests.
-- **Runs on sample data.** The app doesn't yet save anything or read real SMS.
-- **Next:** saving to the database (T6), then the SMS pipeline. Reading the test export (T2) and the parser (T3–T5) need the ~400 MB file.
+  - the ledger rules, SMS parsing and account matching in `core/`, with tests;
+  - an encrypted Room ledger, SMS capture, onboarding, review queue, history, insights, budgets and owed-to-you;
+  - encrypted backup, CSV and Excel export, an optional app lock, a home-screen widget and a launcher shortcut;
+  - the iPhone-style design (`design.md` v3.2).
+- **Decided:** ship on Google Play under the SMS-based money management exception (`docs/play-policy.md`), not sideload only.
+- **Next:** apply the glass decision in code (T29), the review-screen changes (T30), then the Play submission (T25, T26, T31).
 - **Biggest risks:**
   - Play's SMS permission review;
   - parser accuracy across real bank formats.

@@ -146,13 +146,13 @@ SMS ─► normalise sender (AD-CUBANK-S → CUBANK)
 - **State hoisting:** screens never touch the store, so they work unchanged on Room data.
 - **Sheets float above everything:** `SheetState` (adding, editing transaction, teaching, editing limit) lives in the shell.
 - **Callbacks are intents, not mutations:** e.g. `EditSheet(onKind, onCategory, onExcluded, onDetails)`, and Needs-you cards call a `NeedsActions` interface.
-- **Navigation:** a 3-tab short navigation bar, plus full-screen overlays for Needs you and Owed. Back goes overlay → Today, then other tab → Today. There's no navigation library yet; simple enums are enough at this size.
+- **Navigation:** a 4-tab bar (Home, Activity, Insights, Settings), plus full-screen overlays (Needs you, Owed, Accounts, Templates, Categories, Budgets and others). Back goes overlay → Today, then other tab → Today. There's no navigation library yet; simple enums are enough at this size.
 - **Edge-to-edge:** Today owns its status-bar inset; the other tabs use top app bars that handle insets themselves.
 
 ### Design system
-- `SmsLedgerTheme` wraps `MaterialExpressiveTheme` with **dynamic colour** on Android 12+ (brand scheme as fallback), `MotionScheme.expressive()`, and the Expressive type scale.
+- `LedgerTheme` (`ui/theme/`) holds the fixed palette, Inter type scale, spacing and radius scales, and a 150–200ms standard-easing `MotionScheme`. Dynamic colour is off. Glass surfaces come from `Modifier.glass()` in `ui/components/Glass.kt`; the glass rules are in `design.md` section 6.
 - **Status colours are fixed** (`LedgerColors`: warning, over, credit) and always paired with words.
-- `material3` is pinned to **1.5.0-beta02** for Expressive components, which are wrapped in our own components (`ConnectedChoice`, `BigChoice`, `ShapeBadge`, `LedgerShapes`). Moving to stable means changing one version.
+- `material3` is still pinned to **1.5.0-beta02**, left over from the Expressive plan. Our own components (`ConnectedChoice`, `BigChoice`, `LedgerButton`) wrap it. Whether the beta pin is still needed is an open question (`docs/flows.md` A8).
 - Spacing comes from the `Space` scale; money text from `MoneyStyles` (tabular figures).
 
 ### Android surfaces

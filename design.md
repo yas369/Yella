@@ -4,6 +4,8 @@ This file is the visual and UX rulebook for the app. Every UI change must follow
 
 Companion to `logic.md` (what the app does). This file covers how it looks and feels.
 
+**Revised 2026-12-09 (v3.2):** glass decision made. Fake glass everywhere on all Android versions, real backdrop blur as a bonus on Android 12+, and readability rules that win over looks (see Glass in section 6). The page now has a soft neutral wash so the glass has something to show. Rules marked **v3.2** are what changed.
+
 **Revised 2026-12-06 (v3.1):** the flat iOS "inset grouped" look gained depth, a hero, tiles, frosted glass, quick actions and iOS-style screen transitions. Behaviour, wording and money formatting did not change. Rules marked **new** are what changed from v2.
 
 ---
@@ -115,7 +117,7 @@ Tiles use the iOS system hues. They tell you what a row is, never how you should
 - The **hero number** is `text` normally, `near` at 80%+, `over` past the limit.
 - **The hero card wash (new):** the top of the hero card carries a soft wash of the state colour (accent when fine, `near` near the limit, `over` past it) at 16% fading to `surface`. This is the only gradient in the app.
 - **Lent** rows: text and amount in `lent` grey, plus a small "Lent" label. Never rely on colour alone.
-- No glows, coloured shadows or tinted section backgrounds. Glass (section 6) is allowed only on the surfaces listed there.
+- No glows or coloured shadows. The **page wash (v3.2)** is the one tinted background: neutral and low-chroma, never a state colour (section 6, Glass).
 
 ---
 
@@ -126,7 +128,7 @@ Tiles use the iOS system hues. They tell you what a row is, never how you should
 - **List row height:** 56dp minimum (single line + caption).
 - **Corner radius (changed):** sections and cards **16dp** (was 12); the hero card **24dp**; buttons and text fields 12dp; sheets and dialogs 20dp; segmented control 12dp with an 8dp selected segment; chips, badges and the add button fully rounded.
 - **Separators:** 0.5dp hairline in `divider`, inset 16dp on the leading side, never under the last row of a section.
-- **Elevation:** none. Cards separate from the page by `surface` against `bg`, never by drop shadows.
+- **Elevation (v3.2):** cards are glass surfaces that separate from the page by their translucent `surface`, a hairline edge and, in light mode only, one soft shadow (section 6, Glass). No other shadows, no stacked elevation levels.
 - **Touch targets:** 48dp minimum.
 
 ---
@@ -147,16 +149,27 @@ The Today screen's answer. A 24dp card with the state wash (section 4):
 3. The limit bar.
 4. When over, one line naming the biggest payment.
 
-### Glass (**new**)
-Frosted glass is for surfaces that **float over scrolling content**, so there is always something real behind it to blur. It is never used on a surface that sits on the bare page.
-- The recipe: the content behind, blurred 24dp (real backdrop blur), under a 55–62% tint of `surface`, a hairline edge (8% `text` in light, 14% in dark) and 3% noise.
-- Allowed on: the **bottom bar**, the **quick-action dock**. The hero card keeps its wash and gets the same hairline edge.
-- Not on: sheets and dialogs (they are separate windows, so there is nothing behind them to blur), rows, decision cards, text fields.
-- Without a blur source the surface falls back to 94% `surface`, so text stays readable.
-- Never put body text directly on glass at less than 4.5:1; the tint exists for that.
+### Glass (**v3.2, decided 2026-12-09**)
+**Decision:** glass is the app's surface language on every Android version (minSdk 26). It comes in two tiers. Real blur is a bonus on Android 12+, never a requirement for the look. Readability wins over looks every time the two disagree.
+
+**Tier 1: fake glass (all versions).** No blur. The look comes from a translucent surface over a soft page wash.
+- **Page wash:** a vertical gradient from `bg` to `bg` mixed with 6% `accent` (light) or 10% `accent` (dark). Neutral and low-chroma. It never uses `near`, `over` or any other state colour, so colour still only means state or kind.
+- **Glass card** (sections, decision cards, hero card, sheets, dialogs): `surface` at 85% (light) / 80% (dark), a 0.5dp hairline edge (8% `text` in light, 14% in dark), and in light mode one soft shadow (blur 8dp, offset 2dp, 6% black). In dark mode the edge does the work and there is no shadow.
+
+**Tier 2: real blur (Android 12+ only).** Backdrop blur 24dp under a 60% tint of `surface`, the same hairline edge and 3% noise. Allowed only on surfaces that float over scrolling content: the **bottom bar**, the **quick-action dock**, and a top bar once content scrolls under it. On Android 8 to 11, and when the device reports low RAM, these surfaces drop the blur and use 92% `surface` instead.
+
+**Readability rules (hard):**
+1. All text is at least 4.5:1 (3:1 for large text such as the hero) measured against the worst point of the page wash under it, in light and dark.
+2. Amounts, payees and SMS excerpts never sit directly on the page wash, and never on a surface below 80% effective opacity.
+3. State colours (`near`, `over`, credit green) appear on text, the limit bar and the hero card wash only. Never on the page wash.
+4. On Android 14+, when the system Contrast setting is above Standard (`UiModeManager.getContrast()`), every glass surface becomes opaque `surface`, with no shadow and no page wash.
+5. At most two blurred surfaces on screen at once, and none inside a list row.
+6. SMS excerpts keep their solid `bg` block inside the card. They are the evidence and must always be legible.
+
+**Where it is checked:** a screen is not done until its light and dark previews show the lowest-contrast text still passing rule 1, and a screenshot on an Android 10 emulator looks right without blur.
 
 ### Quick-action dock (**new**)
-- A glass capsule floating 12dp above the bottom bar on Today, with three one-tap actions: **Add** (filled `accent`), **Review** (with the number waiting), **Insights**.
+- A glass capsule (Tier 2) floating 12dp above the bottom bar on Today, with three one-tap actions: **Add** (filled `accent`), **Review** (with the number waiting), **Insights**.
 - It replaces the need to hunt through tabs or menus for the three most common jobs. Each button shows its words, not only an icon, and is 44dp tall.
 - The list on Today keeps 72dp clear underneath so the last row is never hidden.
 - Only on Today. Other screens do not get a dock.
@@ -202,7 +215,7 @@ Frosted glass is for surfaces that **float over scrolling content**, so there is
 - No circular rings or gauges.
 
 ### Bottom bar
-- Four tabs: Today, Insights, History, Settings. Frosted glass (above) with a hairline on top. Selected = filled glyph in `accent`; no pill indicator.
+- Four tabs, in the order of the `Tab` enum in code: Home, Activity, Insights, Settings. Tier 2 glass (above) with a hairline on top. Selected = filled glyph in `accent`; no pill indicator.
 - Switching tabs gives a light haptic tick (**new**). Haptics are used only for tab changes and confirming a decision, never on every tap.
 
 ### Icons
@@ -317,7 +330,11 @@ Every list has an empty state: one line of `text-secondary`, no illustration.
 - Sample, seed or demo data in the shipped app
 - Material You dynamic colour
 - Shipping Apple's SF fonts, SF Symbols or other Apple assets
-- Drop shadows or glows; glass anywhere except the bottom bar and the dock; gradients anywhere except the hero card wash
+- Glows, coloured shadows, or shadows on anything except light-mode glass cards
+- Real blur on more than two surfaces at once, or inside a list row
+- Gradients anywhere except the page wash and the hero card wash
+- Body text, amounts or payees directly on the page wash, or on a surface below 80% opacity
+- Glass that only passes the readability rules in light mode
 - Full-width rows on the bare page background (rows always sit in a section)
 - Horizontally scrolling chip rows that hide options
 - More than one primary (filled accent) button per card or screen

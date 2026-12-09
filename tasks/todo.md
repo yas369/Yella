@@ -11,11 +11,14 @@ Plan and rationale: [`tasks/plan.md`](plan.md). Spec section numbers are written
 
 **Definition of done for every task:** tests pass, build is clean, no raw SMS body is logged, and no corpus data is committed.
 
+> **Checkbox state is out of date (9 Dec 2026).** The app has gone well past what is ticked here (encrypted storage, SMS capture, onboarding, review queue, history, insights, budgets, backup and export, widget). This list has not been audited against the code. Treat unticked boxes as unknown, not as undone. Tasks T29 to T31 at the bottom are new.
+
 ---
 
 ## Phase 0: Foundation and policy risk
 
 ### T0: Play Store SMS policy pre-check and declaration draft
+**Status (9 Dec 2026):** policy check done in `docs/play-policy.md`; privacy policy draft in `docs/privacy-policy-draft.md`. The declaration answers are still to write (T25).
 **Description:** Read the current Google Play SMS/Call Log policy and the "SMS-based money management" exception. Confirm the v0 design fits it (SMS is the core feature, on-device only, no sharing). Draft the Permissions Declaration Form answers and a privacy policy outline. List what the review needs, such as a demo video and an in-app prominent disclosure.
 **Acceptance criteria:**
 - [ ] `docs/play-policy.md` lists each policy requirement and how the app meets it
@@ -431,4 +434,47 @@ Plan and rationale: [`tasks/plan.md`](plan.md). Spec section numbers are written
 **Acceptance criteria:**
 - [ ] Tablet and foldable emulators show the rail and list-detail without clipped content
 **Dependencies:** T22
+**Scope:** M
+
+---
+
+## Added 9 Dec 2026
+
+### T29: Apply the glass decision in code (design.md v3.2, section 6, Glass)
+**Description:** Implement the two glass tiers. Add the neutral page wash behind every screen. Make sections, decision cards, the hero card, sheets and dialogs Tier 1 glass cards (85% / 80% `surface`, hairline, soft shadow in light mode only). In `Modifier.glass()`, use real blur only on Android 12+ and when the device is not low-RAM; below that, use 92% `surface`. Switch every glass surface to opaque when system Contrast is above Standard (Android 14+).
+**Acceptance criteria:**
+- [ ] On an Android 10 emulator (no blur) every screen still looks like glass and all text passes 4.5:1 in light and dark
+- [ ] On Android 12+ only the bottom bar, the dock and a scrolled top bar blur, and at most two at once
+- [ ] Amounts, payees and SMS excerpts are never on a surface below 80% opacity
+- [ ] State colours never appear in the page wash
+- [ ] Contrast above Standard makes all glass opaque
+**Verification:**
+- [ ] A contrast check of the lowest-contrast text on each screen, light and dark, recorded in the PR
+- [ ] Screenshots on API 29 and API 34 emulators
+**Dependencies:** none
+**Files:** `ui/components/Glass.kt`, `ui/theme/Color.kt`, `ui/theme/Theme.kt`, section containers
+**Scope:** M
+
+### T30: To review screen changes (docs/review-screen-review.md)
+**Description:** Apply the eight findings: one skip route, check what skip does to each card type, the question as the card heading, chips ordered by use, one count, Older card emphasis, empty-state copy in design.md, glass card.
+**Acceptance criteria:**
+- [ ] Skipping a "Couldn't read" message never loses it silently
+- [ ] The most-used category is in the first chip row
+- [ ] "Skip all older" can be undone as one action
+**Verification:**
+- [ ] `./gradlew testOfflineDebugUnitTest testSmsDebugUnitTest`; manual run through every card type
+**Dependencies:** T29 for the glass card
+**Files:** `ui/needs/*`, `LedgerStore.kt`, `design.md`
+**Scope:** S
+
+### T31: Play Store release pipeline
+**Description:** Build a signed `sms` release bundle (`bundleSmsRelease`), enrol in Play App Signing, and add a workflow that produces the AAB. Keep the APK workflow for sideload. Fix the store name (SMS Ledger or Yella) in `strings.xml`, the listing and the README. Run the 12-tester, 14-day closed test (personal accounts created after 13 Nov 2023).
+**Acceptance criteria:**
+- [ ] A signed AAB is uploaded to the closed testing track
+- [ ] The release build has no INTERNET permission and logs no SMS text
+- [ ] 12 testers are opted in continuously for 14 days
+**Verification:**
+- [ ] `aapt dump permissions` on the release build; Play Console pre-launch report
+**Dependencies:** T25
+**Files:** `.github/workflows/`, `app/build.gradle.kts`, `app/src/main/res/values/strings.xml`
 **Scope:** M

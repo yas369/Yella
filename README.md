@@ -3,7 +3,7 @@
 On-device Android app that builds a spending ledger from bank SMS and shows how much you can still spend today.
 
 - Spec: `sms-ledger-v0-features.md` (kept outside the repo)
-- Plan: [`tasks/plan.md`](tasks/plan.md) · Tasks: [`tasks/todo.md`](tasks/todo.md) · Flows: [`docs/flows.md`](docs/flows.md)
+- Plan: [`tasks/plan.md`](tasks/plan.md) · Tasks: [`tasks/todo.md`](tasks/todo.md) · Flows: [`docs/flows.md`](docs/flows.md) · Look and feel: [`design.md`](design.md) (the one design rulebook) · Play Store: [`docs/play-policy.md`](docs/play-policy.md)
 
 ## Modules
 
@@ -37,9 +37,12 @@ Two builds from one codebase. Both share the application id and debug key, so in
 | Build | SMS permissions | How to install | What it does |
 |---|---|---|---|
 | `offline` | None | Open `app/build/outputs/apk/offline/debug/app-offline-debug.apk` on the phone | Manual ledger: daily limit, categories, lent, history, widget, alerts. Reads nothing. |
-| `sms` | `READ_SMS`, `RECEIVE_SMS`, asked at runtime only after the in-app disclosure | Over USB: `./gradlew installSmsDebug`. Later: Play Store, after Google approves the SMS Permissions Declaration. | Everything in `offline`, plus automatic capture from bank SMS. |
+| `sms` | `READ_SMS`, `RECEIVE_SMS`, asked at runtime only after the in-app disclosure | Over USB: `./gradlew installSmsDebug`. For everyone else: Google Play, once Google approves the SMS Permissions Declaration. | Everything in `offline`, plus automatic capture from bank SMS. |
 
 Google Play Protect blocks apps that *declare* SMS permissions when they're installed from a file (browser, Files, chat apps). That check runs at install time, before the app can show its consent screen, which is why the `sms` build installs over USB or from the Play Store instead.
+
+### Distribution: Google Play
+The target is Google Play, under the "SMS-based money management" exception to Google's SMS permission policy. The `sms` build is the one that ships. What Google requires, the open decisions and the risks are in [`docs/play-policy.md`](docs/play-policy.md); a draft privacy policy is in [`docs/privacy-policy-draft.md`](docs/privacy-policy-draft.md). Sideloading stays available for development and testing.
 
 **Privacy, both builds:** no `INTERNET` permission, no account, no analytics, Android backup and device transfer disabled. SMS are processed on the phone only, and only messages from accounts you confirm are stored.
 

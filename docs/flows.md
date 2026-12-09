@@ -1,6 +1,8 @@
-# SMS Ledger v0: App Flows (Android · Material 3 Expressive)
+# SMS Ledger v0: App Flows (Android)
 
-Covers spec §16 (Layout) and the user-facing parts of §2–§15. Spec sections are written §N. This replaces the earlier platform-neutral flows and is the source of truth for the Compose UI.
+Covers spec §16 (Layout) and the user-facing parts of §2–§15. Spec sections are written §N. This replaces the earlier platform-neutral flows and is the source of truth for **what each screen does, in what order, and what it says**.
+
+> **Look and feel: superseded (2026-12-09).** `design.md` (v3.2) is the source of truth for how the app looks and moves: iPhone-style grouped layout, Inter, fixed palette, glass surfaces (fake glass on every Android version, real blur on Android 12+ as a bonus), the quick-action dock, and iOS-style screen transitions. Where this document still says Material 3 Expressive, dynamic colour, FAB, springs, cookie shapes or connected button groups, `design.md` wins. The tabs in code are Home, Activity, Insights and Settings; the older 3-tab map below predates that.
 
 > **Basis.** Android platform conventions, Material 3 Expressive guidance, Google Play policy and the v0 spec. UXKIN (real-app journeys) was **not** connected, so no real apps were compared and none are described here. Where this doc says "Android convention", it means platform or Material guidance, not an observed app.
 
@@ -11,8 +13,8 @@ Covers spec §16 (Layout) and the user-facing parts of §2–§15. Spec sections
 | Area | Constraint | Effect on flows |
 |---|---|---|
 | Platform | Android 8.0+ (minSdk 26), targetSdk 36, Jetpack Compose | Edge-to-edge is mandatory at target 35+; every screen draws behind the system bars and handles insets |
-| Design system | **Material 3 Expressive** (`material3` 1.5.0-beta: `MaterialExpressiveTheme`, `MotionScheme.expressive()`, button groups, loading indicator, wavy progress, floating toolbar, `MaterialShapes`) | Expressive APIs are `@ExperimentalMaterial3ExpressiveApi`; we pin the version and wrap them in our own components |
-| Colour | **Dynamic colour** (Material You) on Android 12+; brand scheme below 12. **Status colours are fixed** (amber = 80%, red = over) | The meaning of status colours never depends on the wallpaper |
+| Design system | **`design.md` v3.2** (Inter, fixed palette, grouped sections, glass surfaces). Originally planned as Material 3 Expressive; superseded. Stock Material 3 components are still used underneath and restyled by `LedgerTheme` | Expressive APIs are `@ExperimentalMaterial3ExpressiveApi`; we pin the version and wrap them in our own components |
+| Colour | **Fixed palette, dynamic colour OFF** (`design.md` section 4). **Status colours are fixed** (amber = 80%, red = over) | The meaning of status colours never depends on the wallpaper |
 | Back | **Predictive back** on (`enableOnBackInvokedCallback`) | Sheets, full screens and onboarding steps all preview the back gesture |
 | SMS | Play **SMS-based money management** exception; **in-app prominent disclosure** shown *before* the runtime dialog | Disclosure screen is mandatory and its copy must match behaviour |
 | Notifications | `POST_NOTIFICATIONS` runtime permission on Android 13+ | Asked in context, not during onboarding |
@@ -26,12 +28,12 @@ These are the platform patterns the flows are built on, so the app feels like it
 
 | Pattern | Android convention | How SMS Ledger uses it |
 |---|---|---|
-| Top-level navigation | **Navigation bar** (short, 3–5 destinations) on phones; **navigation rail** on tablets and foldables | 3 destinations: Today · History · Settings. A wide navigation rail at ≥ 600dp |
-| Primary action | **FAB**, bottom-end; extended (icon + label) while content is at rest, collapses on scroll | "Add" extended FAB on Today, collapsing to an icon on scroll |
+| Top-level navigation | **Navigation bar** (short, 3–5 destinations) on phones; **navigation rail** on tablets and foldables | 4 destinations: Home · Activity · Insights · Settings. A wide navigation rail at ≥ 600dp comes later (T28) |
+| Primary action | **FAB**, bottom-end; extended (icon + label) while content is at rest, collapses on scroll | Replaced by the glass quick-action dock on Home (Add, Review, Insights, Settings) and a round + in the header (`design.md` section 6) |
 | Screen titles | **Large flexible top app bar** that collapses into a small bar on scroll | History, Settings, Needs you, Owed to you |
 | Sub-screens | Top app bar with an **Up arrow**; predictive back | Needs you, Owed to you, Settings sub-pages |
 | Quick tasks | **Modal bottom sheet** with a drag handle | Add expense, Edit, Teach, Daily limit, filters |
-| Choosing one of a few | **Connected button group** (Expressive) | Mine / Not mine, Spent / Received, Money out / Money in |
+| Choosing one of a few | **Segmented control** (`design.md` section 6) | Mine / Not mine, Spent / Received, Money out / Money in |
 | Feedback and undo | **Snackbar** with one action, above the nav bar | "Added ₹250 · Undo" everywhere |
 | Search | **Search app bar → full-screen search view** with suggestions | History search |
 | Date filters | **Date range picker** (modal) | History "Date" filter |
@@ -49,7 +51,8 @@ Launch (splash) ─┤ Welcome → Daily limit → SMS disclosure      │
                  │   └─ Manual → "You'll add expenses yourself" ───────────┤
                  └──────────────────────────────────────────────────┬───┘
                                                                      ▼
-Navigation bar (3)   TODAY ─┬─ Needs you (banner + badge) ─ Teach a message (sheet)
+Navigation bar (4: Home, Activity, Insights, Settings; Insights is not drawn below)
+                     TODAY ─┬─ Needs you (banner + badge) ─ Teach a message (sheet)
                             ├─ Add (extended FAB → sheet)
                             ├─ Owed to you (card, only when > ₹0)
                             └─ Row → Edit (sheet)
@@ -191,7 +194,7 @@ Large flexible top app bar "Owed to you" with an Up arrow.
 
 | Surface | Behaviour | Status |
 |---|---|---|
-| **Home-screen widget** (Glance) | 2×1: "₹340 left today" plus a thin meter. 4×2: adds the last 3 rows and a **+** button. Uses dynamic colour; tap → Today | **Proposed for v0**: directly serves "check with zero taps" |
+| **Home-screen widget** (Glance) | 2×1: "₹340 left today" plus a thin meter. 4×2: adds the last 3 rows and a **+** button. Fixed palette and status colours; tap → Today | **Proposed for v0**: directly serves "check with zero taps" |
 | **Launcher shortcut** | Long-press the icon → **Add expense** → opens the Add sheet | Proposed for v0 (cheap) |
 | **Themed icon** | Monochrome adaptive icon layer for Android 13+ themed icons | Proposed for v0 |
 | **Limit notifications** | "80% of today's limit used · ₹100 left" / "Daily limit reached · ₹40 over" → Today | From the spec |
@@ -208,7 +211,7 @@ Large flexible top app bar "Settings". Grouped sections in rounded containers.
 | Messages | **Mode** (Automatic / Manual) · **Accounts & wallets** (Mine/Not mine per row) · **Learned messages** (list; **Forget** returns messages to Couldn't read) · **Payee rules** |
 | Alerts | **Limit alerts** switch · **Lent reminder** switch · **Battery optimisation** (opens the system list; shows current status). If the OS notification permission is off, rows show "Off in system settings · **Open**" |
 | Home screen | **Add widget to home screen** (asks the launcher to pin the widget; if it can't, explains long-press → Widgets) |
-| Appearance | **Dynamic colour** switch (Android 12+; default on) · **Theme**: connected button group System / Light / Dark |
+| Appearance | **Theme**: System / Light / Dark. (A dynamic colour switch was planned and dropped: dynamic colour is off, `design.md` section 4) |
 | Privacy | **Privacy policy** · **Delete all data** (dialog; wipes and returns to Welcome) |
 | Design preview | Today state switcher, replay onboarding. **Debug builds only** |
 
@@ -220,24 +223,26 @@ Large flexible top app bar "Settings". Grouped sections in rounded containers.
 - **One tap per decision.** Primary decisions use full-width buttons, 56dp tall or more; every tap target is 48dp or more.
 - **Undo** everywhere: a snackbar (≈ 5 s) plus a permanent route in Settings for templates, accounts and rules.
 - **Predictive back** on every sheet, full screen and onboarding step. Nothing intercepts back except the add-expense discard prompt.
-- **Motion:** `MotionScheme.expressive()` springs for state changes; cards leave the queue with a spring; the hero amount animates when it changes.
+- **Motion:** 150–220ms standard easing, no springs (`design.md` section 6, Motion); full screens push in from the right; the hero amount counts up once per launch.
 - **Haptics:** key taps, toggles, and crossing 80% or 100% when a new transaction lands while the app is open.
 - **Money formatting:** Indian grouping (₹1,23,456). Totals are rounded to whole rupees; single transactions are exact.
 - **Accessibility:** the hero is announced as one phrase ("340 rupees left today"); status never relies on colour alone; layouts are checked at 200% font scale; TalkBack labels on every icon button.
-- **Light and dark** are both first-class, with dynamic colour in both.
+- **Light and dark** are both first-class, each with its own glass readability check (`design.md` section 6, Glass).
 
 ## 15. Decisions
 
 | # | Decision | Proposal | Status |
 |---|---|---|---|
-| A1 | Navigation | 3-item short navigation bar; wide navigation rail on large screens | Proposed |
+| A1 | Navigation | 4-item bar (Home, Activity, Insights, Settings); wide navigation rail on large screens later (T28) | **Decided** (built) |
 | A2 | Needs you placement | Banner on Today plus a nav badge, not a 4th destination | Proposed (carried over) |
 | A3 | Onboarding order | Limit before the SMS ask | Proposed (carried over) |
 | A4 | Notification ask | First day spending passes 50% | Proposed (carried over) |
 | A5 | Account confirmation | Can leave early; the rest go to Needs you | Proposed (carried over) |
 | A6 | Default limit | ₹500 suggested | Proposed (carried over) |
-| A7 | Dynamic colour | On by default (Android 12+), switch in Settings; status colours fixed | **Decided** (you chose full Expressive) |
-| A8 | Material 3 1.5.0-beta | Pinned `1.5.0-beta02`, Expressive APIs wrapped in our components | **Decided**: move to stable 1.5.0 when it ships |
+| A7 | Dynamic colour | **Off.** Fixed palette; status colours fixed | **Decided 2026-12-06** (iOS-style redesign, replaces the earlier Expressive choice) |
+| A8 | Material 3 1.5.0-beta | Pinned `1.5.0-beta02`. The Expressive theme is no longer used for the look | **Open**: check whether the beta pin is still needed |
+| A12 | Glass | Fake glass on every Android version, real blur as a bonus on Android 12+, readability rules win | **Decided 2026-12-09** (`design.md` section 6) |
+| A13 | Distribution | Google Play, under the SMS-based money management exception (`docs/play-policy.md`) | **Decided 2026-12-09** |
 | A9 | Home-screen widget + launcher shortcut + themed icon | Add to v0 | **Decided**: built in the preview; real-data wiring is T27 |
 | A10 | Battery optimisation | Open the system list, don't request the restricted permission | Proposed (Play policy) |
 | A11 | Tablet / foldable layout | Navigation rail plus list-detail History | **Decided: after v0** (T28) |

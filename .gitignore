@@ -16,3 +16,6 @@ captures/
 # SMS corpus exports: never commit real messages
 /data/
 *.sms.xml
+
+# Stray build/package archives
+*.tar.gz
